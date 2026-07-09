@@ -3,8 +3,22 @@
 import { useEffect, useState } from 'react';
 import { MapContainer, TileLayer, Polygon, Marker, Popup, Circle } from 'react-leaflet';
 import L from 'leaflet';
-import { BirdObservation } from '@/lib/ebird/client';
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
+
+export interface UnifiedPin {
+    id: string;
+    source: 'ebird' | 'swampwatch';
+    lat: number;
+    lng: number;
+    commonName: string;
+    scientificName: string;
+    count: number;
+    date: string;
+    location: string;
+    imageUrl?: string;
+    confidence?: number;
+    description?: string;
+}
 
 interface GeospatialMapProps {
     layer: 'truecolor' | 'ndwi' | 'ndvi' | 'lst' | 'none';
@@ -13,7 +27,7 @@ interface GeospatialMapProps {
     showPins: boolean;
     showThreatZones: boolean;
     showHeatmap: boolean;
-    recentBirds: BirdObservation[];
+    pins: UnifiedPin[];
     alertThreshold: number;
 }
 
@@ -26,6 +40,32 @@ const DefaultIcon = L.icon({
     iconAnchor: [12, 41],
 });
 L.Marker.prototype.options.icon = DefaultIcon;
+
+// Custom anchor pin layouts
+let eBirdIcon: L.DivIcon | undefined;
+let swampWatchIcon: L.DivIcon | undefined;
+
+if (typeof window !== 'undefined') {
+    eBirdIcon = L.divIcon({
+        html: `<div class="w-8 h-8 rounded-full bg-blue-500 border-2 border-white flex items-center justify-center shadow-lg text-white animate-fade-in">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-map-pin"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+        </div>`,
+        className: 'custom-pin-ebird',
+        iconSize: [32, 32],
+        iconAnchor: [16, 32],
+        popupAnchor: [0, -32]
+    });
+
+    swampWatchIcon = L.divIcon({
+        html: `<div class="w-8 h-8 rounded-full bg-[#7B0000] border-2 border-white flex items-center justify-center shadow-lg text-white animate-fade-in">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-database"><path d="M3 5V19c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M21 5c0 1.66-4 3-9 3S3 6.66 3 5"/><path d="M21 12c0 1.66-4 3-9 3S3 13.66 3 12"/></svg>
+        </div>`,
+        className: 'custom-pin-swampwatch',
+        iconSize: [32, 32],
+        iconAnchor: [16, 32],
+        popupAnchor: [0, -32]
+    });
+}
 
 const CANDABA_POLYGON: [number, number][] = [
     [15.16, 120.65],
@@ -42,7 +82,7 @@ export default function GeospatialMap({
     showPins,
     showThreatZones,
     showHeatmap,
-    recentBirds,
+    pins,
     alertThreshold
 }: GeospatialMapProps) {
     const [tileUrl, setTileUrl] = useState<string | null>(null);
@@ -158,29 +198,75 @@ export default function GeospatialMap({
                 )}
 
                 {/* Validated Bird-Sighting Pins */}
-                {showPins && recentBirds && recentBirds.map((bird, idx) => (
-                    <Marker key={`pin-${idx}`} position={[bird.lat, bird.lng]}>
-                        <Popup>
-                            <div className="font-sans p-1">
-                                <h4 className="font-bold text-sm text-sw-gray-900 m-0">{bird.comName}</h4>
-                                <p className="italic text-xs text-sw-gray-500 m-0">{bird.sciName}</p>
-                                <div className="mt-2 pt-1 border-t border-sw-gray-100 text-xs text-sw-gray-600 space-y-0.5">
-                                    <div><strong>Observed Count:</strong> {bird.howMany || 1} birds</div>
-                                    <div><strong>Date:</strong> {new Date(bird.obsDt).toLocaleDateString()}</div>
-                                    <div><strong>Location:</strong> {bird.locName}</div>
-                                </div>
-                            </div>
-                        </Popup>
-                    </Marker>
-                ))}
+                {showPins && pins && pins.map((pin) => {
+                    const markerIcon = pin.source === 'ebird' ? eBirdIcon : swampWatchIcon;
+                    return (
+                        <Marker 
+                            key={pin.id} 
+                            position={[pin.lat, pin.lng]}
+                            icon={markerIcon}
+                        >
+                            <Popup>
+                                {pin.source === 'ebird' ? (
+                                    <div className="font-sans p-1.5 min-w-[200px]">
+                                        <div className="flex items-center gap-1.5 mb-1.5">
+                                            <span className="bg-blue-100 text-blue-800 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">
+                                                eBird Registry
+                                            </span>
+                                        </div>
+                                        <h4 className="font-bold text-sm text-sw-gray-900 m-0 leading-tight">{pin.commonName}</h4>
+                                        <p className="italic text-[11px] text-sw-gray-500 m-0 mt-0.5">{pin.scientificName}</p>
+                                        <div className="mt-3 pt-2 border-t border-sw-gray-100 text-[11px] text-sw-gray-600 space-y-1">
+                                            <div><strong>Observed Count:</strong> {pin.count} birds</div>
+                                            <div><strong>Date:</strong> {new Date(pin.date).toLocaleDateString()}</div>
+                                            <div><strong>Location:</strong> {pin.location}</div>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="font-sans p-0 min-w-[240px] max-w-[280px]">
+                                        <div className="flex items-center gap-1.5 px-3 py-2 border-b border-sw-gray-100">
+                                            <span className="bg-[#7B0000]/10 text-[#7B0000] text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">
+                                                SwampWatch Sighting
+                                            </span>
+                                        </div>
+                                        {pin.imageUrl && (
+                                            <div className="w-full h-28 bg-sw-gray-150 relative overflow-hidden">
+                                                <img 
+                                                    src={pin.imageUrl} 
+                                                    alt={pin.commonName}
+                                                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                                />
+                                                <span className="absolute top-2 left-2 bg-green-500/90 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
+                                                    {pin.confidence}% match
+                                                </span>
+                                            </div>
+                                        )}
+                                        <div className="p-3 space-y-1.5">
+                                            <h4 className="font-bold text-sm text-sw-gray-900 m-0 leading-tight">{pin.commonName}</h4>
+                                            <p className="italic text-[11px] text-sw-gray-500 m-0">{pin.scientificName}</p>
+                                            {pin.description && (
+                                                <p className="text-[10px] text-sw-gray-600 leading-normal line-clamp-3 mt-1 bg-sw-gray-50 p-2 rounded-lg border border-sw-gray-100">
+                                                    {pin.description}
+                                                </p>
+                                            )}
+                                            <div className="text-[9px] text-sw-gray-400 font-semibold pt-1">
+                                                Verified Sighting • {new Date(pin.date).toLocaleDateString()}
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </Popup>
+                        </Marker>
+                    );
+                })}
 
                 {/* Threat Alert Zones */}
-                {showThreatZones && recentBirds && recentBirds
-                    .filter(bird => (bird.howMany || 1) >= alertThreshold)
-                    .map((bird, idx) => (
+                {showThreatZones && pins && pins
+                    .filter(pin => pin.count >= alertThreshold)
+                    .map((pin) => (
                         <Circle
-                            key={`threat-${idx}`}
-                            center={[bird.lat, bird.lng]}
+                            key={`threat-${pin.id}`}
+                            center={[pin.lat, pin.lng]}
                             radius={800} // fixed radius 800m
                             pathOptions={{
                                 color: '#EF4444',
@@ -196,25 +282,25 @@ export default function GeospatialMap({
                                         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                                         High Density Threat Alert
                                     </div>
-                                    <div><strong>Species:</strong> {bird.comName}</div>
-                                    <div><strong>Count:</strong> {bird.howMany} birds (&ge; Threshold {alertThreshold})</div>
+                                    <div><strong>Species:</strong> {pin.commonName}</div>
+                                    <div><strong>Count:</strong> {pin.count} birds (&ge; Threshold {alertThreshold})</div>
                                 </div>
                             </Popup>
                         </Circle>
                     ))}
 
                 {/* Bird Hotspot Heatmap */}
-                {showHeatmap && recentBirds && recentBirds.map((bird, idx) => {
-                    const count = bird.howMany || 1;
+                {showHeatmap && pins && pins.map((pin) => {
+                    const count = pin.count || 1;
                     const color = getHeatColor(count);
                     const outerRadius = 500 + count * 50;
                     const innerRadius = 200 + count * 20;
 
                     return (
-                        <div key={`heatmap-group-${idx}`}>
+                        <div key={`heatmap-group-${pin.id}`}>
                             {/* Outer Glow Heat Circle */}
                             <Circle
-                                center={[bird.lat, bird.lng]}
+                                center={[pin.lat, pin.lng]}
                                 radius={outerRadius}
                                 pathOptions={{
                                     color: 'transparent',
@@ -225,7 +311,7 @@ export default function GeospatialMap({
                             />
                             {/* Inner Heat Core Circle */}
                             <Circle
-                                center={[bird.lat, bird.lng]}
+                                center={[pin.lat, pin.lng]}
                                 radius={innerRadius}
                                 pathOptions={{
                                     color: color,

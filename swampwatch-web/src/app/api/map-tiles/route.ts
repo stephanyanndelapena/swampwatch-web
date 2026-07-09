@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { initializeGEE, getLatestSentinelImage, computeIndices } from '@/lib/gee/indices';
-import ee from '@google/earthengine';
 
 export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
@@ -31,15 +30,16 @@ export async function GET(request: NextRequest) {
         }
 
         const mapId = await new Promise((resolve, reject) => {
-            targetBand.getMap(visParams, (mapObj: any, err: any) => {
+            targetBand.getMap(visParams, (mapObj: unknown, err: unknown) => {
                 if (err) reject(err);
                 else resolve(mapObj);
             });
         });
 
         return NextResponse.json(mapId);
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error('GEE Tile Error:', error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        const msg = error instanceof Error ? error.message : 'GEE Tile Error';
+        return NextResponse.json({ error: msg }, { status: 500 });
     }
 }

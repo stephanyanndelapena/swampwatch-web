@@ -12,8 +12,16 @@ export async function GET() {
         const latestImage = getLatestSentinelImage();
         const imageWithIndices = computeIndices(latestImage);
 
+        interface GEEStats {
+            NDWI: number;
+            NDVI: number;
+            LST: number;
+            image_date?: string;
+            cloud_cover?: number;
+        }
+
         // Fetch current month stats
-        const stats: any = await evaluateRegionMean(imageWithIndices, geometry);
+        const stats = (await evaluateRegionMean(imageWithIndices, geometry)) as unknown as GEEStats;
 
         // Mock previous month stats to calculate change %
         const prevStats = {
@@ -36,8 +44,9 @@ export async function GET() {
         };
 
         return NextResponse.json(result);
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error('GEE Authentication or Computation Error:', error);
-        return NextResponse.json({ error: error.message || 'GEE Error' }, { status: 500 });
+        const msg = error instanceof Error ? error.message : 'GEE Error';
+        return NextResponse.json({ error: msg }, { status: 500 });
     }
 }

@@ -8,7 +8,7 @@ import FormInput from '@/components/ui/FormInput';
 import GoogleSignInButton from '@/components/ui/GoogleSignInButton';
 import { showToast } from '@/components/ui/Toast';
 import { createClient } from '@/app/lib/supabase/client';
-import { validateEmail, validatePassword, getSupabaseErrorMessage } from '@/utils/validation';
+import { validateEmail, getSupabaseErrorMessage } from '@/utils/validation';
 import type { FieldValidation } from '@/types/auth';
 
 export default function LoginPage() {

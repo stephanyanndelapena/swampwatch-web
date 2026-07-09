@@ -148,8 +148,8 @@ Output format:
                 cleanedText = cleanedText.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
             }
             analysisData = JSON.parse(cleanedText);
-        } catch (geminiError: any) {
-            console.warn('Gemini API call failed for PDF generation. Falling back to local data compilation:', geminiError.message);
+        } catch (geminiError: unknown) {
+            console.warn('Gemini API call failed for PDF generation. Falling back to local data compilation:', geminiError instanceof Error ? geminiError.message : geminiError);
             
             // Compile dynamic fallback JSON structured data based on indices
             const ndwiStatus = ndwiVal > 0.1 ? 'abundant surface water accumulation' : 'critically low water levels and dried-up wetland pools';

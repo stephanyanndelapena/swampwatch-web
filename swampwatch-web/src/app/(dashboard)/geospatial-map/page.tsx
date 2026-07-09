@@ -11,6 +11,7 @@ import { createClient } from '@/app/lib/supabase/client';
 import { User } from '@supabase/supabase-js';
 import SkeletonLoader from '@/components/ui/SkeletonLoader';
 import { showToast } from '@/components/ui/Toast';
+import { UnifiedPin } from '@/components/map/GeospatialMap';
 
 // Dynamically import GeospatialMap with no SSR to prevent Leaflet window errors
 const GeospatialMap = dynamic(() => import('@/components/map/GeospatialMap'), {
@@ -27,10 +28,48 @@ const GeospatialMap = dynamic(() => import('@/components/map/GeospatialMap'), {
 
 const fetcher = (url: string) => fetch(url).then(res => res.json());
 
+const fetcherWithToken = async ([url, token]: [string, string]) => {
+    const res = await fetch(url, {
+        headers: { 'Authorization': `Bearer ${token}` }
+    });
+    return res.json();
+};
+
+function getCoordsFromLogId(id: string): { lat: number; lng: number } {
+    let hashLat = 0;
+    let hashLng = 0;
+    for (let i = 0; i < id.length; i++) {
+        const char = id.charCodeAt(i);
+        if (i % 2 === 0) hashLat += char;
+        else hashLng += char;
+    }
+    
+    // Deterministic offset bounded to Candaba swamp region
+    // Lat: 15.06 to 15.15
+    // Lng: 120.66 to 120.74
+    const lat = 15.06 + (hashLat % 100) * 0.0009;
+    const lng = 120.66 + (hashLng % 100) * 0.0008;
+    return { lat, lng };
+}
+
+interface DatabaseSightingLog {
+    id: string;
+    user_id: string;
+    image_url: string;
+    common_name: string;
+    scientific_name: string;
+    confidence: number;
+    description: string;
+    vocal_url: string;
+    status: 'pending' | 'accepted' | 'rejected';
+    created_at: string;
+}
+
 export default function GeospatialMapPage() {
     // Auth State
     const [user, setUser] = useState<User | null>(null);
     const [role, setRole] = useState<string | null>(null);
+    const [token, setToken] = useState<string>('');
     const [loadingUser, setLoadingUser] = useState(true);
 
     // Sidebar States
@@ -46,7 +85,7 @@ export default function GeospatialMapPage() {
     const [alertThreshold, setAlertThreshold] = useState<number>(5); // ebird counts
     const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
 
-    // Load User and Profile Role
+    // Load User and Profile Role & Session Token
     useEffect(() => {
         const fetchUserAndRole = async () => {
             try {
@@ -60,6 +99,11 @@ export default function GeospatialMapPage() {
                         .single();
                     setUser(user);
                     setRole(profile?.role || 'user');
+                    
+                    const { data: { session } } = await supabase.auth.getSession();
+                    if (session) {
+                        setToken(session.access_token);
+                    }
                 }
             } catch (err) {
                 console.error('Error fetching user profile:', err);
@@ -81,19 +125,69 @@ export default function GeospatialMapPage() {
         }
     );
 
+    // SWR Data Fetching (SwampWatch Database Logs)
+    const { data: dbLogs, mutate: mutateLogs } = useSWR<DatabaseSightingLog[]>(
+        token ? [`/api/ayuptrack/logs?status=accepted&refresh=${refreshTrigger}`, token] : null,
+        fetcherWithToken,
+        {
+            revalidateOnFocus: false,
+            refreshInterval: 0
+        }
+    );
+
     const handleRefresh = useCallback(() => {
         setRefreshTrigger(prev => prev + 1);
         mutateBirds();
+        mutateLogs();
         showToast('success', 'Refreshed geospatial map layers and eBird telemetry.');
-    }, [mutateBirds]);
+    }, [mutateBirds, mutateLogs]);
 
     const isAdmin = role === 'admin';
 
+    // Merge telemetry feeds into a unified pin layer array
+    const unifiedPins: UnifiedPin[] = [];
+
+    // 1. Process eBird sightings
+    if (Array.isArray(recentBirds)) {
+        recentBirds.forEach((bird, idx) => {
+            unifiedPins.push({
+                id: `ebird-${bird.subId || 's'}-${idx}`,
+                source: 'ebird',
+                lat: Number(bird.lat),
+                lng: Number(bird.lng),
+                commonName: bird.comName,
+                scientificName: bird.sciName,
+                count: bird.howMany || 1,
+                date: bird.obsDt,
+                location: bird.locName,
+            });
+        });
+    }
+
+    // 2. Process local database sighting logs
+    if (Array.isArray(dbLogs)) {
+        dbLogs.forEach((log, idx) => {
+            const coords = getCoordsFromLogId(log.id);
+            unifiedPins.push({
+                id: `swampwatch-${log.id}-${idx}`,
+                source: 'swampwatch',
+                lat: coords.lat,
+                lng: coords.lng,
+                commonName: log.common_name,
+                scientificName: log.scientific_name,
+                count: 1,
+                date: log.created_at,
+                location: 'Candaba Swamp Sighting',
+                imageUrl: log.image_url,
+                confidence: Number(log.confidence) || 0,
+                description: log.description
+            });
+        });
+    }
+
     // Badge calculation logic
-    const pinsCount = Array.isArray(recentBirds) ? recentBirds.length : 0;
-    const threatZonesCount = Array.isArray(recentBirds)
-        ? recentBirds.filter(b => (b.howMany || 1) >= alertThreshold).length
-        : 0;
+    const pinsCount = unifiedPins.length;
+    const threatZonesCount = unifiedPins.filter(p => p.count >= alertThreshold).length;
     const boundaryCount = 1;
     const heatmapCount = pinsCount; // total density hotspots
 
@@ -371,7 +465,7 @@ export default function GeospatialMapPage() {
 
                         {/* Interactive Leaflet Map Wrapper */}
                         <div className="flex-1 min-h-[500px] md:min-h-[600px] relative">
-                            {recentBirds && (
+                            {user && (
                                 <GeospatialMap
                                     layer={rasterLayer}
                                     opacity={layerOpacity}
@@ -379,7 +473,7 @@ export default function GeospatialMapPage() {
                                     showPins={showPins}
                                     showThreatZones={showThreatZones}
                                     showHeatmap={showHeatmap}
-                                    recentBirds={recentBirds}
+                                    pins={unifiedPins}
                                     alertThreshold={alertThreshold}
                                 />
                             )}

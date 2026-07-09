@@ -1,8 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 
 export const revalidate = 3600; // Cache for 1 hour
 
-export async function GET(request: NextRequest) {
+export async function GET() {
     try {
         const url = 'https://api.ebird.org/v2/ref/hotspot/info/L1121295';
         const response = await fetch(url, {
@@ -22,7 +22,8 @@ export async function GET(request: NextRequest) {
             total: data.numSpeciesAllTime || 216,
             newToday: 0 // Mocked for UI since we are using all-time stats
         });
-    } catch (error: any) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+    } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : 'Internal Server Error';
+        return NextResponse.json({ error: msg }, { status: 500 });
     }
 }

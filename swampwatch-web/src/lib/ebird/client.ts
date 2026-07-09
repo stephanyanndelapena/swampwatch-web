@@ -41,6 +41,12 @@ export async function getRecentObservations(
             if (data && data.length > 0) return data;
         }
 
+        interface EBirdChecklist {
+            subId: string;
+            isoObsDate: string;
+        }
+
+
         // 2. If recent is empty (e.g. no checklists in last 30 days), fetch 2026 observations
         // Since Candaba has specific known checklists in 2026 (Jan-Apr), we fetch them.
         const listsUrl = `${BASE_URL}/product/lists/L1121295?maxResults=200`;
@@ -50,13 +56,13 @@ export async function getRecentObservations(
         });
         
         if (listsRes.ok) {
-            const checklists = await listsRes.json();
+            const checklists = (await listsRes.json()) as EBirdChecklist[];
             
             // Extract unique dates from 2026 (Format: YYYY/MM/DD)
             const dates2026 = [...new Set(
                 checklists
-                    .filter((c: any) => c.isoObsDate.startsWith('2026'))
-                    .map((c: any) => c.isoObsDate.split(' ')[0].replace(/-/g, '/'))
+                    .filter((c) => c.isoObsDate && c.isoObsDate.startsWith('2026'))
+                    .map((c) => c.isoObsDate.split(' ')[0].replace(/-/g, '/'))
             )];
 
             // Fetch historic observations for each of these dates
@@ -64,15 +70,15 @@ export async function getRecentObservations(
                 fetch(`${BASE_URL}/data/obs/L1121295/historic/${date}`, {
                     headers: { 'X-eBirdApiToken': EBIRD_API_KEY },
                     next: { revalidate: 3600 }
-                }).then(res => res.ok ? res.json() : [])
+                }).then(res => (res.ok ? res.json() : [])) as Promise<BirdObservation[]>
             );
 
             const allHistoric = await Promise.all(historicPromises);
             
             // Flatten and deduplicate by speciesCode (to avoid duplicates across days)
-            const uniqueObs = new Map();
-            allHistoric.flat().forEach((obs: any) => {
-                if (!uniqueObs.has(obs.speciesCode)) {
+            const uniqueObs = new Map<string, BirdObservation>();
+            allHistoric.flat().forEach((obs) => {
+                if (obs && obs.speciesCode && !uniqueObs.has(obs.speciesCode)) {
                     uniqueObs.set(obs.speciesCode, obs);
                 }
             });
