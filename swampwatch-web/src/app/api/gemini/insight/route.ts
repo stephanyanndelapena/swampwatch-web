@@ -6,7 +6,7 @@ import ee from '@google/earthengine';
 import fs from 'fs';
 import path from 'path';
 
-export const revalidate = 21600; // Cache for 6 hours
+export const dynamic = 'force-dynamic';
 
 const apiKey = process.env.GEMINI_API_KEY || '';
 const genAI = new GoogleGenerativeAI(apiKey);
