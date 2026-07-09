@@ -3,16 +3,60 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import { getRecentObservations } from '@/lib/ebird/client';
 import { initializeGEE, getLatestSentinelImage, computeIndices, evaluateRegionMean, CANDABA_BBOX } from '@/lib/gee/indices';
 import ee from '@google/earthengine';
+import fs from 'fs';
+import path from 'path';
 
 export const revalidate = 21600; // Cache for 6 hours
 
 const apiKey = process.env.GEMINI_API_KEY || '';
 const genAI = new GoogleGenerativeAI(apiKey);
 
+const CACHE_FILE = path.join(process.cwd(), '.gemini_insight_cache.json');
+const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes cache
+
+function getCache() {
+    try {
+        if (fs.existsSync(CACHE_FILE)) {
+            const data = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
+            const now = Date.now();
+            if (data.insight && (now - data.lastCacheTime < CACHE_DURATION)) {
+                return data;
+            }
+        }
+    } catch (e) {
+        console.error('Failed to read insight cache file:', e);
+    }
+    return null;
+}
+
+function setCache(insight: string, basedOn: any) {
+    try {
+        const data = {
+            insight,
+            basedOn,
+            lastCacheTime: Date.now()
+        };
+        fs.writeFileSync(CACHE_FILE, JSON.stringify(data), 'utf8');
+    } catch (e) {
+        console.error('Failed to write insight cache file:', e);
+    }
+}
+
 export async function GET() {
     try {
         if (!apiKey) {
             throw new Error('Gemini API Key missing');
+        }
+
+        const cached = getCache();
+        if (cached) {
+            console.log('Returning cached Gemini Ecosystem Health Insight from file');
+            return NextResponse.json({
+                insight: cached.insight,
+                basedOn: cached.basedOn,
+                generatedAt: new Date(cached.lastCacheTime).toISOString(),
+                cached: true
+            });
         }
 
         // 1. Fetch Environment Data
@@ -60,23 +104,38 @@ Generate exactly 3 complete, fully-formed sentences of ecosystem health insight 
 Ensure you write 3 full sentences that end with periods. Do not cut off mid-sentence. Write in clear, non-technical language. Do not use markdown.`;
 
         // 4. Call Gemini
-        const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash-lite' });
-        const result = await model.generateContent({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }]
-        });
-        const response = await result.response;
-        const text = response.text().replace(/[\*\#\`\_]/g, ''); // Ensure no markdown
+        let text = '';
+        try {
+            const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash' });
+            const result = await model.generateContent({
+                contents: [{ role: 'user', parts: [{ text: prompt }] }]
+            });
+            const response = await result.response;
+            text = response.text().replace(/[\*\#\`\_]/g, '').trim();
+        } catch (geminiError: any) {
+            console.warn('Gemini API call failed or rate limited. Falling back to local index analytics:', geminiError.message);
+            // Compile dynamic local analysis based on GEE indices
+            const ndwiStatus = (stats.NDWI || 0) > 0.1 ? 'healthy surface water levels' : 'declining water coverage and drier soil conditions';
+            const ndviStatus = (stats.NDVI || 0) > 0.4 ? 'vigorous vegetation health and robust canopy density' : 'reduced photosynthetic activity and crop stress';
+            const lstStatus = (stats.LST || 0) > 30 ? 'elevated land surface temperatures' : 'moderate thermal conditions';
+            
+            text = `The Candaba Swamp currently displays ${ndwiStatus}, accompanied by ${ndviStatus}. Additionally, satellite monitoring shows ${lstStatus} across the core wetland zone. We recommend the Candaba MDRRMO and Tourism Office coordinate to monitor these indices and promote sustainable ecological protection policies.`;
+        }
 
         // 5. Return JSON
+        const insightText = text;
+        const basedOnData = {
+            ndwi: stats.NDWI || 0,
+            ndvi: stats.NDVI || 0,
+            lst: stats.LST || 0,
+            imageDate: imageDate,
+            birdSpecies: birdSpecies
+        };
+        setCache(insightText, basedOnData);
+
         return NextResponse.json({ 
-            insight: text.trim(),
-            basedOn: {
-                ndwi: stats.NDWI || 0,
-                ndvi: stats.NDVI || 0,
-                lst: stats.LST || 0,
-                imageDate: imageDate,
-                birdSpecies: birdSpecies
-            },
+            insight: insightText,
+            basedOn: basedOnData,
             generatedAt: new Date().toISOString()
         });
     } catch (error: any) {

@@ -40,6 +40,9 @@ export default function EnvironmentalAnalyticsPage() {
     const [loadingLandCover, setLoadingLandCover]   = useState(true);
     const [exporting, setExporting]     = useState(false);
     const [isClient, setIsClient]       = useState(false);
+    const [aiInsight, setAiInsight]     = useState<string | null>(null);
+    const [loadingInsight, setLoadingInsight] = useState(true);
+    const [reportInterval, setReportInterval] = useState<'weekly' | 'monthly' | 'yearly'>('monthly');
 
     // ── Fetch live GEE indices (same as dashboard) ──
     const fetchMetrics = useCallback(async () => {
@@ -87,6 +90,21 @@ export default function EnvironmentalAnalyticsPage() {
         finally { setLoadingLandCover(false); }
     }, []);
 
+    // ── Fetch Gemini AI insight ──
+    const fetchInsight = useCallback(async () => {
+        try {
+            const res = await fetch('/api/gemini/insight');
+            if (res.ok) {
+                const data = await res.json();
+                setAiInsight(data.insight);
+            }
+        } catch (e) {
+            console.error('Failed to fetch Gemini insight:', e);
+        } finally {
+            setLoadingInsight(false);
+        }
+    }, []);
+
     useEffect(() => {
         Promise.resolve().then(() => setIsClient(true));
 
@@ -118,7 +136,9 @@ export default function EnvironmentalAnalyticsPage() {
         runTs();
         const runLc = async () => { await fetchLandCover(); };
         runLc();
-    }, [fetchMetrics, fetchTimeseries, fetchLandCover]);
+        const runAi = async () => { await fetchInsight(); };
+        runAi();
+    }, [fetchMetrics, fetchTimeseries, fetchLandCover, fetchInsight]);
 
     // ── PDF Export ──
     const handleExport = async () => {
@@ -137,20 +157,32 @@ export default function EnvironmentalAnalyticsPage() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                 body: JSON.stringify({
-                    reportName: 'Candaba Swamp — Environmental Analytics',
-                    liveMetrics  // pass real GEE readings so PDF matches the page exactly
+                    reportName: `Candaba Swamp — ${reportInterval.charAt(0).toUpperCase() + reportInterval.slice(1)} Environmental Report`,
+                    liveMetrics,  // pass real GEE readings so PDF matches the page exactly
+                    interval: reportInterval
                 })
             });
             const result = await res.json();
             if (res.status === 200) {
                 showToast('success', 'PDF Report exported successfully!');
                 if (result.reportUrl) {
-                    const link = document.createElement('a');
-                    link.href = result.reportUrl;
-                    link.download = `candaba_report_${Date.now()}.pdf`;
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
+                    try {
+                        const blobRes = await fetch(result.reportUrl);
+                        const blob = await blobRes.blob();
+                        const localUrl = URL.createObjectURL(blob);
+                        
+                        const link = document.createElement('a');
+                        link.href = localUrl;
+                        link.download = `candaba_swamp_${reportInterval}_report_${new Date().toISOString().split('T')[0]}.pdf`;
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+                        
+                        setTimeout(() => URL.revokeObjectURL(localUrl), 100);
+                    } catch (downloadErr) {
+                        console.error('Blob fetch failed, falling back to direct navigation:', downloadErr);
+                        window.location.href = result.reportUrl;
+                    }
                 }
             } else {
                 showToast('error', result.error || 'Failed to export report.');
@@ -208,20 +240,64 @@ export default function EnvironmentalAnalyticsPage() {
                     </div>
                 </div>
                 {loadingUser ? (
-                    <SkeletonLoader className="h-10 w-40 rounded-lg" />
-                ) : isAdmin ? (
-                    <button
-                        onClick={handleExport}
-                        disabled={exporting || loadingMetrics}
-                        className="bg-sw-primary hover:bg-sw-primary-dark text-white font-bold py-2.5 px-5 rounded-lg shadow-md transition-all duration-300 flex items-center gap-2 text-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                    >
-                        {exporting
-                            ? <><Loader2 className="w-4 h-4 animate-spin" /> Exporting PDF...</>
-                            : <><FileDown className="w-4 h-4" /> Export PDF Report</>
-                        }
-                    </button>
+                    <SkeletonLoader className="h-10 w-64 rounded-lg" />
+                ) : user && role === 'admin' ? (
+                    <div className="flex items-center gap-3">
+                        <select
+                            value={reportInterval}
+                            onChange={(e) => setReportInterval(e.target.value as 'weekly' | 'monthly' | 'yearly')}
+                            className="border border-sw-gray-200 rounded-lg px-3 py-2 text-sm font-semibold text-sw-gray-700 bg-white outline-none focus:ring-2 focus:ring-sw-primary/20 shadow-sm cursor-pointer"
+                        >
+                            <option value="weekly">Weekly Report</option>
+                            <option value="monthly">Monthly Report</option>
+                            <option value="yearly">Yearly Report</option>
+                        </select>
+                        <button
+                            onClick={handleExport}
+                            disabled={exporting || loadingMetrics}
+                            className="bg-sw-primary hover:bg-sw-primary-dark text-white font-bold py-2.5 px-5 rounded-lg shadow-md transition-all duration-300 flex items-center gap-2 text-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                            {exporting
+                                ? <><Loader2 className="w-4 h-4 animate-spin" /> Exporting...</>
+                                : <><FileDown className="w-4 h-4" /> Export PDF</>
+                            }
+                        </button>
+                    </div>
                 ) : null}
             </div>
+
+            {/* ── Gemini AI Insight callout banner ── */}
+            {loadingInsight ? (
+                <div className="bg-white rounded-xl shadow-sm border border-sw-gray-100 p-6 flex flex-col gap-3 animate-fade-in">
+                    <div className="flex items-center gap-2">
+                        <span className="bg-sw-primary/10 text-sw-primary px-2.5 py-1 rounded text-xs font-bold uppercase tracking-wider">
+                            Gemini AI Insight
+                        </span>
+                    </div>
+                    <div className="space-y-2">
+                        <SkeletonLoader className="h-4 w-full" />
+                        <SkeletonLoader className="h-4 w-5/6" />
+                    </div>
+                </div>
+            ) : aiInsight ? (
+                <div className="bg-gradient-to-r from-sw-primary to-sw-primary-dark rounded-xl shadow-md p-6 text-white relative overflow-hidden animate-fade-in">
+                    <div className="absolute right-0 top-0 opacity-10 pointer-events-none translate-x-10 -translate-y-10">
+                        <svg width="200" height="200" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z" />
+                        </svg>
+                    </div>
+                    <div className="relative z-10">
+                        <div className="flex items-center justify-between mb-3">
+                            <span className="bg-white/20 px-2.5 py-1 rounded text-xs font-bold uppercase tracking-wider">
+                                Gemini AI Ecosystem Health Insight
+                            </span>
+                        </div>
+                        <p className="text-base/relaxed text-white/95 font-medium leading-relaxed">
+                            {aiInsight}
+                        </p>
+                    </div>
+                </div>
+            ) : null}
 
             {/* ── Metric Cards ── */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">

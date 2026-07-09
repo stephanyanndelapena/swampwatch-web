@@ -5,6 +5,8 @@ import { usePathname } from 'next/navigation';
 import { LayoutDashboard, BarChart2, Map as MapIcon, Bird, Settings, LogOut } from 'lucide-react';
 import { createClient } from '@/app/lib/supabase/client';
 import { useEffect, useState } from 'react';
+import Image from 'next/image';
+import logoImg from '@/assets/logo.png';
 
 const MENU_ITEMS = [
     { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
@@ -56,14 +58,18 @@ export default function Sidebar() {
 
     return (
         <aside className="w-64 h-screen bg-white border-r border-sw-gray-200 flex flex-col fixed left-0 top-0">
-            {/* Header / Logo */}
-            <div className="p-6 border-b border-sw-gray-100 flex items-center gap-3">
-                <div className="w-8 h-8 rounded-md bg-sw-primary flex items-center justify-center">
-                    <MapIcon className="w-5 h-5 text-white" />
+            <div className="p-6 border-b border-sw-gray-100 flex items-center gap-4">
+                <div className="w-14 h-16 flex-shrink-0">
+                    <Image
+                        src={logoImg}
+                        alt="SwampWatch Logo"
+                        className="w-full h-full object-contain"
+                        priority
+                    />
                 </div>
-                <div>
-                    <h1 className="font-bold text-sw-gray-900 leading-tight">SwampWatch</h1>
-                    <p className="text-[10px] font-semibold text-sw-gray-500 tracking-wider">CANDABA SWAMP</p>
+                <div className="flex flex-col justify-center">
+                    <h1 className="font-extrabold text-[#7B0000] leading-none text-1xl tracking-tight">SwampWatch</h1>
+                    <p className="text-[10px] font-bold text-sw-gray-500 tracking-[0.16em] mt-1.5 uppercase leading-none">CANDABA SWAMP</p>
                 </div>
             </div>
 
@@ -75,11 +81,10 @@ export default function Sidebar() {
                         <Link
                             key={item.name}
                             href={item.href}
-                            className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                                isActive
-                                    ? 'bg-sw-primary/10 text-sw-primary'
-                                    : 'text-sw-gray-600 hover:bg-sw-gray-50 hover:text-sw-gray-900'
-                            }`}
+                            className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${isActive
+                                ? 'bg-sw-primary/10 text-sw-primary'
+                                : 'text-sw-gray-600 hover:bg-sw-gray-50 hover:text-sw-gray-900'
+                                }`}
                         >
                             <item.icon className={`w-5 h-5 ${isActive ? 'text-sw-primary' : 'text-sw-gray-400'}`} />
                             {item.name}
@@ -112,7 +117,7 @@ export default function Sidebar() {
                     </div>
                 )}
 
-                <button 
+                <button
                     onClick={() => setShowProfileMenu(!showProfileMenu)}
                     className="w-full flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-sw-gray-50 transition-colors text-left"
                 >
@@ -120,8 +125,8 @@ export default function Sidebar() {
                         {userName.charAt(0).toUpperCase()}
                     </div>
                     <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                            <p className="text-sm font-semibold text-sw-gray-900 truncate">{userName}</p>
+                        <div className="flex items-center gap-1.5 min-w-0 justify-between">
+                            <p className="text-sm font-semibold text-sw-gray-900 truncate flex-1 min-w-0">{userName}</p>
                             {userRole === 'admin' ? (
                                 <span className="bg-sw-primary/10 text-sw-primary text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
                                     Admin
