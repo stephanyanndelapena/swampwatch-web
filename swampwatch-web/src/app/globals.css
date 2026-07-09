@@ -1,0 +1,123 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+:root {
+    --background: #ffffff;
+    --foreground: #171717;
+    --sw-primary: #7B0000;
+    --sw-primary-dark: #5A0000;
+    --sw-primary-light: #A33333;
+    --sw-accent: #D4A843;
+    --sw-gray-50: #F9FAFB;
+    --sw-gray-100: #F3F4F6;
+    --sw-gray-150: #ECEEF1;
+    --sw-gray-200: #E5E7EB;
+    --sw-gray-300: #D1D5DB;
+    --sw-gray-400: #9CA3AF;
+    --sw-gray-500: #6B7280;
+    --sw-gray-600: #4B5563;
+    --sw-gray-700: #374151;
+    --sw-gray-800: #1F2937;
+    --sw-gray-900: #111827;
+    --sw-success: #16A34A;
+    --sw-error: #DC2626;
+    --sw-warning: #F59E0B;
+    --sw-info: #2563EB;
+}
+
+@theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-sw-primary: var(--sw-primary);
+    --color-sw-primary-dark: var(--sw-primary-dark);
+    --color-sw-primary-light: var(--sw-primary-light);
+    --color-sw-accent: var(--sw-accent);
+    --color-sw-gray-50: var(--sw-gray-50);
+    --color-sw-gray-100: var(--sw-gray-100);
+    --color-sw-gray-150: var(--sw-gray-150);
+    --color-sw-gray-200: var(--sw-gray-200);
+    --color-sw-gray-300: var(--sw-gray-300);
+    --color-sw-gray-400: var(--sw-gray-400);
+    --color-sw-gray-500: var(--sw-gray-500);
+    --color-sw-gray-600: var(--sw-gray-600);
+    --color-sw-gray-700: var(--sw-gray-700);
+    --color-sw-gray-800: var(--sw-gray-800);
+    --color-sw-gray-900: var(--sw-gray-900);
+    --color-sw-success: var(--sw-success);
+    --color-sw-error: var(--sw-error);
+    --color-sw-warning: var(--sw-warning);
+    --color-sw-info: var(--sw-info);
+    --font-sans: 'Inter', var(--font-geist-sans), system-ui, sans-serif;
+    --font-mono: var(--font-geist-mono);
+}
+
+
+
+body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: 'Inter', Arial, Helvetica, sans-serif;
+}
+
+/* Toast animations */
+@keyframes toast-slide-in {
+    from {
+        transform: translateX(100%);
+        opacity: 0;
+    }
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+
+@keyframes toast-slide-out {
+    from {
+        transform: translateX(0);
+        opacity: 1;
+    }
+    to {
+        transform: translateX(100%);
+        opacity: 0;
+    }
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes fade-in-up {
+    from {
+        opacity: 0;
+        transform: translateY(16px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.animate-toast-in {
+    animation: toast-slide-in 0.3s ease-out forwards;
+}
+
+.animate-toast-out {
+    animation: toast-slide-out 0.3s ease-in forwards;
+}
+
+.animate-spin {
+    animation: spin 1s linear infinite;
+}
+
+.animate-fade-in-up {
+    animation: fade-in-up 0.4s ease-out forwards;
+}
+
+/* Password strength bar colors */
+.strength-weak { background-color: #DC2626; }
+.strength-fair { background-color: #F59E0B; }
+.strength-strong { background-color: #84CC16; }
+.strength-very-strong { background-color: #16A34A; }
