@@ -30,19 +30,29 @@ if (!supabaseUrl || !supabaseServiceKey) {
 const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
 async function run() {
-    // Check if identification_logs exists by trying a select
-    const { data, error } = await supabase
-        .from('identification_logs')
-        .select('*')
-        .limit(1);
-
-    if (error) {
-        console.log("Error querying identification_logs:", error.message);
-        if (error.message.includes('does not exist')) {
-            console.log("TABLE_DOES_NOT_EXIST");
-        }
+    // 1. List auth users
+    const { data: { users }, error: usersError } = await supabase.auth.admin.listUsers();
+    if (usersError) {
+        console.error("Error listing users:", usersError.message);
     } else {
-        console.log("Table exists! Rows count:", data.length);
+        console.log("Users in Auth database:");
+        users.forEach(u => {
+            console.log(`- ID: ${u.id}, Email: ${u.email}, Metadata:`, u.user_metadata);
+        });
+    }
+
+    // 2. List identification logs
+    const { data: logs, error: logsError } = await supabase
+        .from('identification_logs')
+        .select('id, user_id, user_name, common_name, created_at');
+    
+    if (logsError) {
+        console.error("Error listing logs:", logsError.message);
+    } else {
+        console.log("\nIdentification logs in database:");
+        logs.forEach(l => {
+            console.log(`- ID: ${l.id}, UserID: ${l.user_id}, UserName: ${l.user_name}, Bird: ${l.common_name}`);
+        });
     }
 }
 

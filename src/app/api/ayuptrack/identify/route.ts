@@ -174,10 +174,12 @@ export async function POST(request: NextRequest) {
         }
 
         // 5. Insert record into database public.identification_logs with default 'pending' status
+        const userName = user.user_metadata?.full_name || 'SwampWatch User';
         const { data: logRecord, error: insertError } = await serviceClient
             .from('identification_logs')
             .insert({
                 user_id: user.id,
+                user_name: userName,
                 image_url: signedData.signedUrl,
                 common_name: analysis.commonName,
                 scientific_name: analysis.scientificName,

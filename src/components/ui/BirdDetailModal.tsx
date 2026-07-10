@@ -13,6 +13,7 @@ interface BirdModalData {
     created_at?: string;
     vocal_url?: string;
     statusLabel?: string; // e.g. "Vulnerable native" for regional trends
+    logged_by?: string;
 }
 
 interface BirdDetailModalProps {
@@ -137,6 +138,11 @@ export default function BirdDetailModal({ isOpen, onClose, data }: BirdDetailMod
                         <p className="italic text-sm text-sw-gray-500 mt-1">
                             {data.scientific_name}
                         </p>
+                        {data.logged_by && (
+                            <p className="text-xs text-sw-gray-400 mt-2 font-medium">
+                                Logged by: <span className="text-[#7B2424] font-semibold">{data.logged_by}</span>
+                            </p>
+                        )}
                     </div>
 
                     <div className="space-y-3">

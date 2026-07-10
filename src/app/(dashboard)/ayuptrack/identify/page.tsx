@@ -21,6 +21,7 @@ const fetcherWithToken = async ([url, token]: [string, string]) => {
 interface IdentificationLog {
     id: string;
     user_id: string;
+    user_name?: string;
     image_url: string;
     common_name: string;
     scientific_name: string;
@@ -268,7 +269,8 @@ export default function AyupTrackIdentifyPage() {
             description: log.description,
             confidence: log.confidence,
             created_at: log.created_at,
-            vocal_url: log.vocal_url
+            vocal_url: log.vocal_url,
+            logged_by: log.user_name
         });
         setIsModalOpen(true);
     };
@@ -567,6 +569,9 @@ export default function AyupTrackIdentifyPage() {
                                                 <div>
                                                     <h3 className="font-bold text-sw-gray-900 text-sm leading-tight">{log.common_name}</h3>
                                                     <p className="italic text-[11px] text-sw-gray-500 mt-1">{log.scientific_name}</p>
+                                                    <p className="text-[10px] text-sw-gray-400 mt-1">
+                                                        Logged by: <span className="font-semibold text-sw-primary">{log.user_name || 'SwampWatch User'}</span>
+                                                    </p>
                                                 </div>
                                                 <span className="bg-green-50 text-sw-success text-[9px] font-bold px-1.5 py-0.5 rounded border border-green-200 shrink-0">
                                                     {Math.round(log.confidence)}% score

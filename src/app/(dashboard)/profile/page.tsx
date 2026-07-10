@@ -12,6 +12,8 @@ export default function ProfilePage() {
     const [isEditing, setIsEditing] = useState(false);
     const [editName, setEditName] = useState('');
     const [editPassword, setEditPassword] = useState('');
+    const [sightings, setSightings] = useState<any[]>([]);
+    const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         const fetchUser = async () => {
@@ -32,7 +34,19 @@ export default function ProfilePage() {
                 if (profile) {
                     setUserRole(profile.role);
                 }
+
+                // Fetch user's identification logs
+                const { data: logs, error: logsError } = await supabase
+                    .from('identification_logs')
+                    .select('*')
+                    .eq('user_id', user.id)
+                    .order('created_at', { ascending: false });
+
+                if (!logsError && logs) {
+                    setSightings(logs);
+                }
             }
+            setLoading(false);
         };
         fetchUser();
     }, []);
@@ -54,6 +68,52 @@ export default function ProfilePage() {
             alert(error.message);
         }
     };
+
+    // Calculate stats
+    const uniqueSpecies = Array.from(new Set(sightings.map(s => s.scientific_name.toLowerCase())));
+    const speciesObservedCount = uniqueSpecies.length;
+
+    const uniqueSpeciesWithPhotos = Array.from(new Set(
+        sightings
+            .filter(s => s.image_url && s.image_url.trim() !== '')
+            .map(s => s.scientific_name.toLowerCase())
+    ));
+    const speciesWithPhotosCount = uniqueSpeciesWithPhotos.length;
+
+    // Group sightings by species for display
+    interface GroupedSighting {
+        common_name: string;
+        scientific_name: string;
+        image_url: string;
+        count: number;
+        highestConfidence: number;
+        lastObserved: string;
+    }
+
+    const groupedSightings: GroupedSighting[] = [];
+    const speciesMap = new Map<string, GroupedSighting>();
+
+    sightings.forEach(s => {
+        const key = s.scientific_name.toLowerCase();
+        if (!speciesMap.has(key)) {
+            const item: GroupedSighting = {
+                common_name: s.common_name,
+                scientific_name: s.scientific_name,
+                image_url: s.image_url,
+                count: 1,
+                highestConfidence: s.confidence,
+                lastObserved: s.created_at
+            };
+            speciesMap.set(key, item);
+            groupedSightings.push(item);
+        } else {
+            const existing = speciesMap.get(key)!;
+            existing.count += 1;
+            if (s.confidence > existing.highestConfidence) {
+                existing.highestConfidence = s.confidence;
+            }
+        }
+    });
 
     return (
         <div className="min-h-screen bg-sw-gray-50 pb-12 animate-fade-in-up">
@@ -148,19 +208,27 @@ export default function ProfilePage() {
                     {/* Stats Boxes */}
                     <div className="grid grid-cols-2 gap-6">
                         <div className="bg-[#D48B25] text-white rounded-2xl p-8 flex flex-col items-center justify-center shadow-sm">
-                            <span className="text-5xl font-black mb-2">0</span>
+                            {loading ? (
+                                <div className="h-10 w-12 bg-white/20 animate-pulse rounded mb-2"></div>
+                            ) : (
+                                <span className="text-5xl font-black mb-2">{speciesObservedCount}</span>
+                            )}
                             <span className="text-xs font-bold uppercase tracking-widest text-white/90">Species Observed</span>
                         </div>
                         <div className="bg-[#D48B25] text-white rounded-2xl p-8 flex flex-col items-center justify-center shadow-sm">
                             <div className="flex items-center gap-3 mb-2">
                                 <Camera className="w-7 h-7 opacity-80" />
-                                <span className="text-5xl font-black">0</span>
+                                {loading ? (
+                                    <div className="h-10 w-12 bg-white/20 animate-pulse rounded"></div>
+                                ) : (
+                                    <span className="text-5xl font-black">{speciesWithPhotosCount}</span>
+                                )}
                             </div>
                             <span className="text-xs font-bold uppercase tracking-widest text-white/90">Species w/ Photos</span>
                         </div>
                     </div>
 
-                    {/* Species Observed Empty State */}
+                    {/* Species Observed List */}
                     <div>
                         <h3 className="text-2xl font-bold text-sw-gray-900 mb-6">Species Observed</h3>
                         <div className="flex items-center gap-3 mb-6">
@@ -173,18 +241,64 @@ export default function ProfilePage() {
                             </div>
                         </div>
                         
-                        <div className="bg-white border-2 border-sw-gray-100 border-dashed rounded-2xl p-12 flex flex-col items-center justify-center text-center">
-                            <div className="w-20 h-20 bg-sw-gray-50 rounded-full flex items-center justify-center text-sw-gray-300 mb-5 shadow-inner">
-                                <Bird className="w-10 h-10" />
+                        {loading ? (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                {[...Array(2)].map((_, i) => (
+                                    <div key={i} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-sw-gray-100 h-64 flex flex-col p-5 space-y-4">
+                                        <div className="w-full h-32 bg-sw-gray-100 animate-pulse rounded-xl"></div>
+                                        <div className="h-6 w-3/4 bg-sw-gray-100 animate-pulse rounded"></div>
+                                        <div className="h-4 w-1/2 bg-sw-gray-100 animate-pulse rounded"></div>
+                                    </div>
+                                ))}
                             </div>
-                            <h5 className="text-lg font-bold text-sw-gray-900">No Species Recorded Yet</h5>
-                            <p className="text-sm text-sw-gray-500 mt-2 max-w-sm leading-relaxed">
-                                You haven&apos;t submitted any bird observations or photos yet. Head to AyupTrack to start logging the magnificent species you find!
-                            </p>
-                            <Link href="/ayuptrack/identify" className="mt-6 px-6 py-2.5 bg-sw-gray-900 text-white font-semibold rounded-xl text-sm hover:bg-sw-gray-800 transition-colors duration-300 shadow-md inline-block">
-                                Explore AyupTrack
-                            </Link>
-                        </div>
+                        ) : sightings.length === 0 ? (
+                            <div className="bg-white border-2 border-sw-gray-100 border-dashed rounded-2xl p-12 flex flex-col items-center justify-center text-center">
+                                <div className="w-20 h-20 bg-sw-gray-50 rounded-full flex items-center justify-center text-sw-gray-300 mb-5 shadow-inner">
+                                    <Bird className="w-10 h-10" />
+                                </div>
+                                <h5 className="text-lg font-bold text-sw-gray-900">No Species Recorded Yet</h5>
+                                <p className="text-sm text-sw-gray-500 mt-2 max-w-sm leading-relaxed">
+                                    You haven&apos;t submitted any bird observations or photos yet. Head to AyupTrack to start logging the magnificent species you find!
+                                </p>
+                                <Link href="/ayuptrack/identify" className="mt-6 px-6 py-2.5 bg-sw-gray-900 text-white font-semibold rounded-xl text-sm hover:bg-sw-gray-800 transition-colors duration-300 shadow-md inline-block">
+                                    Explore AyupTrack
+                                </Link>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                {groupedSightings.map((species, index) => (
+                                    <div key={index} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-sw-gray-100 flex flex-col group hover:shadow-md transition-all duration-300">
+                                        {/* Sighting Image */}
+                                        <div className="h-44 w-full bg-sw-gray-100 relative overflow-hidden">
+                                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                                            <img 
+                                                src={species.image_url} 
+                                                alt={species.common_name} 
+                                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                            />
+                                            <div className="absolute top-3 right-3 bg-black/60 backdrop-blur-sm text-white text-[10px] font-bold px-2.5 py-1 rounded-full">
+                                                {species.count} {species.count === 1 ? 'Observation' : 'Observations'}
+                                            </div>
+                                        </div>
+                                        {/* Card Info */}
+                                        <div className="p-5 flex-1 flex flex-col justify-between">
+                                            <div>
+                                                <h4 className="text-lg font-bold text-sw-gray-900 leading-tight">{species.common_name}</h4>
+                                                <p className="text-xs text-sw-gray-400 italic mt-0.5">{species.scientific_name}</p>
+                                            </div>
+                                            <div className="flex items-center justify-between mt-5 pt-3 border-t border-sw-gray-50 text-[11px]">
+                                                <span className="text-sw-gray-500">
+                                                    Max Confidence: <strong className="text-sw-gray-800">{species.highestConfidence}%</strong>
+                                                </span>
+                                                <span className="text-sw-gray-400">
+                                                    {new Date(species.lastObserved).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </div>
 
@@ -197,13 +311,50 @@ export default function ProfilePage() {
                         <h3 className="text-xl font-bold leading-tight tracking-tight">Recent Activity<br/><span className="text-white/70 font-medium text-sm">& Sighting History</span></h3>
                     </div>
 
-                    <div className="flex flex-col items-center justify-center h-80 text-center">
-                        <div className="w-24 h-24 rounded-full border border-white/10 flex items-center justify-center mb-6 bg-white/5">
-                            <History className="w-10 h-10 text-white/30" />
+                    {loading ? (
+                        <div className="space-y-4">
+                            {[...Array(3)].map((_, i) => (
+                                <div key={i} className="flex gap-4 items-start p-4 bg-white/5 border border-white/10 rounded-2xl">
+                                    <div className="w-10 h-10 rounded-xl bg-white/10 animate-pulse flex-shrink-0"></div>
+                                    <div className="space-y-2 flex-1">
+                                        <div className="h-4 bg-white/10 animate-pulse rounded w-3/4"></div>
+                                        <div className="h-3 bg-white/10 animate-pulse rounded w-1/2"></div>
+                                    </div>
+                                </div>
+                            ))}
                         </div>
-                        <p className="text-lg font-semibold text-white/90">No recent activity.</p>
-                        <p className="text-sm mt-3 max-w-[220px] text-white/50 leading-relaxed">Your sighting logs, badges, and app activity will appear here.</p>
-                    </div>
+                    ) : sightings.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center h-80 text-center">
+                            <div className="w-24 h-24 rounded-full border border-white/10 flex items-center justify-center mb-6 bg-white/5">
+                                <History className="w-10 h-10 text-white/30" />
+                            </div>
+                            <p className="text-lg font-semibold text-white/90">No recent activity.</p>
+                            <p className="text-sm mt-3 max-w-[220px] text-white/50 leading-relaxed">Your sighting logs, badges, and app activity will appear here.</p>
+                        </div>
+                    ) : (
+                        <div className="space-y-4 max-h-[600px] overflow-y-auto pr-2 custom-scrollbar">
+                            {sightings.slice(0, 10).map((sighting) => (
+                                <div key={sighting.id} className="flex gap-4 items-start p-4 bg-white/5 border border-white/10 rounded-2xl hover:bg-white/10 transition-colors duration-200">
+                                    <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center border border-white/10 flex-shrink-0">
+                                        <Bird className="w-5 h-5 text-white" />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                        <p className="text-sm font-semibold text-white truncate">
+                                            Logged a {sighting.common_name}
+                                        </p>
+                                        <p className="text-xs text-white/60 italic mt-0.5 truncate">
+                                            {sighting.scientific_name}
+                                        </p>
+                                        <div className="flex items-center gap-3 mt-2 text-[10px] text-white/40">
+                                            <span>Conf: {Math.round(sighting.confidence)}%</span>
+                                            <span>•</span>
+                                            <span>{new Date(sighting.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
             </div>
         </div>
