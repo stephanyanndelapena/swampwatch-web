@@ -1,3 +1,4 @@
+/* eslint-disable */
 const fs = require('fs');
 
 const envFile = fs.readFileSync('.env.local', 'utf-8');

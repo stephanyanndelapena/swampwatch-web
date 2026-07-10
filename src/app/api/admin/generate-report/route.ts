@@ -148,8 +148,8 @@ Output format:
                 cleanedText = cleanedText.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
             }
             analysisData = JSON.parse(cleanedText);
-        } catch (geminiError: any) {
-            console.warn('Gemini API call failed for PDF generation. Falling back to local data compilation:', geminiError.message);
+        } catch (geminiError: unknown) {
+            console.warn('Gemini API call failed for PDF generation. Falling back to local data compilation:', geminiError instanceof Error ? geminiError.message : geminiError);
             
             // Compile dynamic fallback JSON structured data based on indices
             const ndwiStatus = ndwiVal > 0.1 ? 'abundant surface water accumulation' : 'critically low water levels and dried-up wetland pools';
@@ -418,11 +418,13 @@ Output format:
             return NextResponse.json({ error: `Storage Upload Error: ${uploadError.message}` }, { status: 500 });
         }
 
-        // Generate a 5-minute temporary signed URL
+        // Generate a 5-minute temporary signed URL with download option to trigger direct download
         const { data: signedData, error: signedError } = await serviceClient
             .storage
             .from('user-reports')
-            .createSignedUrl(reportPath, 300);
+            .createSignedUrl(reportPath, 300, {
+                download: `candaba_swamp_${interval}_report_${new Date().toISOString().split('T')[0]}.pdf`
+            });
 
         if (signedError || !signedData?.signedUrl) {
             console.error('Signed URL generation error:', signedError);

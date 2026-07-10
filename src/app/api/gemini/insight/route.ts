@@ -6,7 +6,7 @@ import ee from '@google/earthengine';
 import fs from 'fs';
 import path from 'path';
 
-export const revalidate = 21600; // Cache for 6 hours
+export const dynamic = 'force-dynamic';
 
 const apiKey = process.env.GEMINI_API_KEY || '';
 const genAI = new GoogleGenerativeAI(apiKey);
@@ -29,7 +29,7 @@ function getCache() {
     return null;
 }
 
-function setCache(insight: string, basedOn: any) {
+function setCache(insight: string, basedOn: unknown) {
     try {
         const data = {
             insight,
@@ -40,6 +40,14 @@ function setCache(insight: string, basedOn: any) {
     } catch (e) {
         console.error('Failed to write insight cache file:', e);
     }
+}
+
+interface GEEStats {
+    NDWI: number;
+    NDVI: number;
+    LST: number;
+    image_date?: string;
+    cloud_cover?: number;
 }
 
 export async function GET() {
@@ -63,7 +71,7 @@ export async function GET() {
         await initializeGEE();
         const geometry = ee.Geometry.Rectangle(CANDABA_BBOX);
         const image = computeIndices(getLatestSentinelImage());
-        const stats: any = await evaluateRegionMean(image, geometry);
+        const stats = (await evaluateRegionMean(image, geometry)) as unknown as GEEStats;
         
         // Mock prevStats for change values to match /api/environmental logic
         const prevStats = {
@@ -112,8 +120,9 @@ Ensure you write 3 full sentences that end with periods. Do not cut off mid-sent
             });
             const response = await result.response;
             text = response.text().replace(/[\*\#\`\_]/g, '').trim();
-        } catch (geminiError: any) {
-            console.warn('Gemini API call failed or rate limited. Falling back to local index analytics:', geminiError.message);
+        } catch (geminiError: unknown) {
+            const geminiErrorMsg = geminiError instanceof Error ? geminiError.message : String(geminiError);
+            console.warn('Gemini API call failed or rate limited. Falling back to local index analytics:', geminiErrorMsg);
             // Compile dynamic local analysis based on GEE indices
             const ndwiStatus = (stats.NDWI || 0) > 0.1 ? 'healthy surface water levels' : 'declining water coverage and drier soil conditions';
             const ndviStatus = (stats.NDVI || 0) > 0.4 ? 'vigorous vegetation health and robust canopy density' : 'reduced photosynthetic activity and crop stress';
@@ -138,7 +147,7 @@ Ensure you write 3 full sentences that end with periods. Do not cut off mid-sent
             basedOn: basedOnData,
             generatedAt: new Date().toISOString()
         });
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error('Gemini Error:', error);
         return NextResponse.json({ 
             error: 'AI insight temporarily unavailable. Please check back later.' 

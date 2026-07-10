@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { initializeGEE, getLatestSentinelImage, computeIndices } from '@/lib/gee/indices';
-import ee from '@google/earthengine';
 
 export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
@@ -15,7 +14,10 @@ export async function GET(request: NextRequest) {
         let targetBand;
         let visParams;
 
-        if (layer === 'ndvi') {
+        if (layer === 'truecolor' || layer === 'tci') {
+            targetBand = latestImage.select(['B4', 'B3', 'B2']);
+            visParams = { min: 0, max: 3000 };
+        } else if (layer === 'ndvi') {
             targetBand = indicesImage.select('NDVI');
             visParams = { min: -0.2, max: 0.8, palette: ['#d73027','#f46d43','#fee08b','#d9ef8b','#91cf60','#1a9850'] };
         } else if (layer === 'lst') {
@@ -28,15 +30,16 @@ export async function GET(request: NextRequest) {
         }
 
         const mapId = await new Promise((resolve, reject) => {
-            targetBand.getMap(visParams, (mapObj: any, err: any) => {
+            targetBand.getMap(visParams, (mapObj: unknown, err: unknown) => {
                 if (err) reject(err);
                 else resolve(mapObj);
             });
         });
 
         return NextResponse.json(mapId);
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error('GEE Tile Error:', error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        const msg = error instanceof Error ? error.message : 'GEE Tile Error';
+        return NextResponse.json({ error: msg }, { status: 500 });
     }
 }

@@ -22,21 +22,30 @@ export async function getRecentObservations(
     lng: number = 120.7,
     dist = 10,
     back = 30,
-    maxResults = 50
+    maxResults = 50,
+    hotspotOnly = false
 ): Promise<BirdObservation[]> {
-    // 1. Strictly fetch from the Candaba Swamp Hotspot (L1121295)
-    const hotspotUrl = `${BASE_URL}/data/obs/L1121295/recent?back=${back}&maxResults=${maxResults}`;
+    // 1. Fetch from either the Candaba Swamp Hotspot (L1121295) or the geo/recent endpoint
+    const url = hotspotOnly
+        ? `${BASE_URL}/data/obs/L1121295/recent?back=${back}&maxResults=${maxResults}`
+        : `${BASE_URL}/data/obs/geo/recent?lat=${lat}&lng=${lng}&dist=${dist}&back=${back}&maxResults=${maxResults}`;
     
     try {
-        const hotspotResponse = await fetch(hotspotUrl, {
+        const response = await fetch(url, {
             headers: { 'X-eBirdApiToken': EBIRD_API_KEY },
             next: { revalidate: 3600 },
         });
 
-        if (hotspotResponse.ok) {
-            const data = await hotspotResponse.json();
+        if (response.ok) {
+            const data = await response.json();
             if (data && data.length > 0) return data;
         }
+
+        interface EBirdChecklist {
+            subId: string;
+            isoObsDate: string;
+        }
+
 
         // 2. If recent is empty (e.g. no checklists in last 30 days), fetch 2026 observations
         // Since Candaba has specific known checklists in 2026 (Jan-Apr), we fetch them.
@@ -47,13 +56,13 @@ export async function getRecentObservations(
         });
         
         if (listsRes.ok) {
-            const checklists = await listsRes.json();
+            const checklists = (await listsRes.json()) as EBirdChecklist[];
             
             // Extract unique dates from 2026 (Format: YYYY/MM/DD)
             const dates2026 = [...new Set(
                 checklists
-                    .filter((c: any) => c.isoObsDate.startsWith('2026'))
-                    .map((c: any) => c.isoObsDate.split(' ')[0].replace(/-/g, '/'))
+                    .filter((c) => c.isoObsDate && c.isoObsDate.startsWith('2026'))
+                    .map((c) => c.isoObsDate.split(' ')[0].replace(/-/g, '/'))
             )];
 
             // Fetch historic observations for each of these dates
@@ -61,15 +70,15 @@ export async function getRecentObservations(
                 fetch(`${BASE_URL}/data/obs/L1121295/historic/${date}`, {
                     headers: { 'X-eBirdApiToken': EBIRD_API_KEY },
                     next: { revalidate: 3600 }
-                }).then(res => res.ok ? res.json() : [])
+                }).then(res => (res.ok ? res.json() : [])) as Promise<BirdObservation[]>
             );
 
             const allHistoric = await Promise.all(historicPromises);
             
             // Flatten and deduplicate by speciesCode (to avoid duplicates across days)
-            const uniqueObs = new Map();
-            allHistoric.flat().forEach((obs: any) => {
-                if (!uniqueObs.has(obs.speciesCode)) {
+            const uniqueObs = new Map<string, BirdObservation>();
+            allHistoric.flat().forEach((obs) => {
+                if (obs && obs.speciesCode && !uniqueObs.has(obs.speciesCode)) {
                     uniqueObs.set(obs.speciesCode, obs);
                 }
             });

@@ -11,10 +11,13 @@ export async function GET(request: NextRequest) {
     const maxResults = parseInt(searchParams.get('maxResults') || '5', 10);
     const back = parseInt(searchParams.get('back') || '30', 10);
 
+    const hotspotOnly = searchParams.get('hotspotOnly') === 'true' || !searchParams.has('dist');
+
     try {
-        const observations = await getRecentObservations(lat, lng, dist, back, maxResults);
+        const observations = await getRecentObservations(lat, lng, dist, back, maxResults, hotspotOnly);
         return NextResponse.json(observations);
-    } catch (error: any) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+    } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : 'Internal Server Error';
+        return NextResponse.json({ error: msg }, { status: 500 });
     }
 }

@@ -166,23 +166,11 @@ export default function EnvironmentalAnalyticsPage() {
             if (res.status === 200) {
                 showToast('success', 'PDF Report exported successfully!');
                 if (result.reportUrl) {
-                    try {
-                        const blobRes = await fetch(result.reportUrl);
-                        const blob = await blobRes.blob();
-                        const localUrl = URL.createObjectURL(blob);
-                        
-                        const link = document.createElement('a');
-                        link.href = localUrl;
-                        link.download = `candaba_swamp_${reportInterval}_report_${new Date().toISOString().split('T')[0]}.pdf`;
-                        document.body.appendChild(link);
-                        link.click();
-                        document.body.removeChild(link);
-                        
-                        setTimeout(() => URL.revokeObjectURL(localUrl), 100);
-                    } catch (downloadErr) {
-                        console.error('Blob fetch failed, falling back to direct navigation:', downloadErr);
-                        window.location.href = result.reportUrl;
-                    }
+                    const link = document.createElement('a');
+                    link.href = result.reportUrl;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
                 }
             } else {
                 showToast('error', result.error || 'Failed to export report.');
@@ -193,8 +181,6 @@ export default function EnvironmentalAnalyticsPage() {
             setExporting(false);
         }
     };
-
-    const isAdmin = role === 'admin';
 
     // Build sparkline from real GEE timeseries — last 9 months + current live value
     // Falls back to a flat line at the live value while timeseries is still loading

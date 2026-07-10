@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { MapContainer, TileLayer, LayersControl, Polygon, Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
 import { BirdObservation } from '@/lib/ebird/client';
 
 interface DashboardMapProps {
