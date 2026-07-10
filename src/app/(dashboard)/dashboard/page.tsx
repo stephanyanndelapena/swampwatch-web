@@ -3,34 +3,122 @@
 import dynamic from 'next/dynamic';
 import useSWR from 'swr';
 import { useState, useEffect } from 'react';
-import { MapPin, Bell, Leaf, Bird, AlertTriangle, TrendingUp, TrendingDown } from 'lucide-react';
+import { MapPin, Bell, Leaf, Bird, AlertTriangle, TrendingUp, TrendingDown, Eye, Sliders, Layers, Radio } from 'lucide-react';
 import { ResponsiveContainer, ComposedChart, Area } from 'recharts';
 import HealthScoreRing from '@/components/ui/HealthScoreRing';
 import SkeletonLoader from '@/components/ui/SkeletonLoader';
 import { calculateHealthScore } from '@/lib/utils/healthScore';
 import { BirdObservation } from '@/lib/ebird/client';
+import { createClient } from '@/app/lib/supabase/client';
+import { User } from '@supabase/supabase-js';
+import { UnifiedPin } from '@/components/map/GeospatialMap';
 
-// Dynamically import DashboardMap with no SSR
-const DashboardMap = dynamic(() => import('@/components/map/DashboardMap'), { 
+// Dynamically import GeospatialMap with no SSR to prevent Leaflet window errors
+const GeospatialMap = dynamic(() => import('@/components/map/GeospatialMap'), {
     ssr: false,
-    loading: () => <SkeletonLoader className="w-full h-full min-h-[420px]" />
+    loading: () => (
+        <div className="w-full h-full min-h-[420px] bg-sw-gray-50 border border-sw-gray-200 rounded-xl flex items-center justify-center">
+            <div className="flex flex-col items-center gap-3">
+                <div className="w-8 h-8 border-4 border-sw-primary border-t-transparent rounded-full animate-spin"></div>
+                <span className="text-xs font-semibold text-sw-gray-500">Initializing Interactive Map Viewport...</span>
+            </div>
+        </div>
+    )
 });
 
 const fetcher = (url: string) => fetch(url).then((res) => res.json());
 
+const fetcherWithToken = async ([url, token]: [string, string]) => {
+    const res = await fetch(url, {
+        headers: { 'Authorization': `Bearer ${token}` }
+    });
+    return res.json();
+};
+
+function getCoordsFromLogId(id: string): { lat: number; lng: number } {
+    let hashLat = 0;
+    let hashLng = 0;
+    for (let i = 0; i < id.length; i++) {
+        const char = id.charCodeAt(i);
+        if (i % 2 === 0) hashLat += char;
+        else hashLng += char;
+    }
+    
+    // Deterministic offset bounded to Candaba swamp region
+    // Lat: 15.06 to 15.15
+    // Lng: 120.66 to 120.74
+    const lat = 15.06 + (hashLat % 100) * 0.0009;
+    const lng = 120.66 + (hashLng % 100) * 0.0008;
+    return { lat, lng };
+}
+
+interface DatabaseSightingLog {
+    id: string;
+    user_id: string;
+    image_url: string;
+    common_name: string;
+    scientific_name: string;
+    confidence: number;
+    description: string;
+    vocal_url: string;
+    status: 'pending' | 'accepted' | 'rejected';
+    created_at: string;
+}
+
+interface UnifiedObservation {
+    id: string;
+    source: 'ebird' | 'swampwatch';
+    commonName: string;
+    scientificName: string;
+    date: string;
+    count?: number;
+    imageUrl?: string;
+    confidence?: number;
+}
+
 export default function DashboardPage() {
-    const [mapLayer, setMapLayer] = useState<'ndwi' | 'ndvi' | 'lst' | 'none'>('ndwi');
+    const [mapLayer, setMapLayer] = useState<'truecolor' | 'ndwi' | 'ndvi' | 'lst' | 'none'>('truecolor');
     const [mapOpacity, setMapOpacity] = useState(0.65);
     const [showBoundary, setShowBoundary] = useState(true);
+    const [radius, setRadius] = useState<number>(25);
+    const [alertThreshold, setAlertThreshold] = useState<number>(5);
+    const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
+
+    // Auth State
+    const [user, setUser] = useState<User | null>(null);
+    const [token, setToken] = useState<string>('');
+    const [loadingUser, setLoadingUser] = useState(true);
+
     const [showNotifications, setShowNotifications] = useState(false);
     const [isClient, setIsClient] = useState(false);
 
     // Notification read tracking state
     const [readNotifications, setReadNotifications] = useState<Record<string, boolean>>({});
 
-    // Load from localStorage on client mount
+    // Load from localStorage on client mount & Auth session loading
     useEffect(() => {
         Promise.resolve().then(() => setIsClient(true));
+        
+        // Fetch user token for API calls
+        const fetchUserAndRole = async () => {
+            try {
+                const supabase = createClient();
+                const { data: { user } } = await supabase.auth.getUser();
+                if (user) {
+                    setUser(user);
+                    const { data: { session } } = await supabase.auth.getSession();
+                    if (session) {
+                        setToken(session.access_token);
+                    }
+                }
+            } catch (err) {
+                console.error('Error fetching user profile:', err);
+            } finally {
+                setLoadingUser(false);
+            }
+        };
+        fetchUserAndRole();
+
         const stored = localStorage.getItem('sw-read-notifications');
         if (stored) {
             try {
@@ -47,7 +135,24 @@ export default function DashboardPage() {
     // Fetchers
     const { data: envData, error: envError } = useSWR('/api/environmental', fetcher, { refreshInterval: 1800000 });
     const { data: birdCount } = useSWR('/api/ebird/species-count', fetcher, { refreshInterval: 1800000 });
-    const { data: recentBirds } = useSWR('/api/ebird/recent', fetcher, { refreshInterval: 1800000 });
+    
+    // Fetch eBird sightings within radius (same as geospatial page)
+    const ebirdQueryUrl = `/api/ebird/recent?dist=${radius}&lat=15.104&lng=120.7&maxResults=100&refresh=${refreshTrigger}`;
+    const { data: recentBirds } = useSWR(
+        ebirdQueryUrl,
+        fetcher,
+        { refreshInterval: 1800000 }
+    );
+
+    // Fetch local database sighting logs (same as geospatial page)
+    const { data: dbLogs } = useSWR<DatabaseSightingLog[]>(
+        token ? [`/api/ayuptrack/logs?status=accepted&refresh=${refreshTrigger}`, token] : null,
+        fetcherWithToken,
+        {
+            revalidateOnFocus: false,
+            refreshInterval: 0
+        }
+    );
     
     // Gemini 
     const { data: geminiInsight, error: geminiError } = useSWR('/api/gemini/insight', fetcher, { refreshInterval: 1800000 });
@@ -55,6 +160,94 @@ export default function DashboardPage() {
     const healthScore = envData 
         ? calculateHealthScore(envData.ndvi, envData.ndwi, envData.lst)
         : null;
+
+    // Merge telemetry feeds into a unified pin layer array
+    const unifiedPins: UnifiedPin[] = [];
+
+    // 1. Process eBird sightings
+    if (Array.isArray(recentBirds)) {
+        recentBirds.forEach((bird, idx) => {
+            unifiedPins.push({
+                id: `ebird-${bird.subId || 's'}-${idx}`,
+                source: 'ebird',
+                lat: Number(bird.lat),
+                lng: Number(bird.lng),
+                commonName: bird.comName,
+                scientificName: bird.sciName,
+                count: bird.howMany || 1,
+                date: bird.obsDt,
+                location: bird.locName,
+            });
+        });
+    }
+
+    // 2. Process local database sighting logs
+    if (Array.isArray(dbLogs)) {
+        dbLogs.forEach((log, idx) => {
+            const coords = getCoordsFromLogId(log.id);
+            unifiedPins.push({
+                id: `swampwatch-${log.id}-${idx}`,
+                source: 'swampwatch',
+                lat: coords.lat,
+                lng: coords.lng,
+                commonName: log.common_name,
+                scientificName: log.scientific_name,
+                count: 1,
+                date: log.created_at,
+                location: 'Candaba Swamp Sighting',
+                imageUrl: log.image_url,
+                confidence: Number(log.confidence) || 0,
+                description: log.description
+            });
+        });
+    }
+
+    const pinsCount = unifiedPins.length;
+    const threatZonesCount = unifiedPins.filter(p => p.count >= alertThreshold).length;
+    const heatmapCount = pinsCount;
+
+    // Merge observations into a unified list
+    const unifiedObs: UnifiedObservation[] = [];
+
+    // 1. Process eBird sightings
+    if (Array.isArray(recentBirds)) {
+        recentBirds.forEach((bird, idx) => {
+            unifiedObs.push({
+                id: `ebird-${bird.subId || 's'}-${idx}`,
+                source: 'ebird',
+                commonName: bird.comName,
+                scientificName: bird.sciName,
+                date: bird.obsDt,
+                count: bird.howMany || 1
+            });
+        });
+    }
+
+    // 2. Process local database sighting logs
+    if (Array.isArray(dbLogs)) {
+        dbLogs.forEach((log, idx) => {
+            const coords = getCoordsFromLogId(log.id);
+            unifiedObs.push({
+                id: `swampwatch-${log.id}-${idx}`,
+                source: 'swampwatch',
+                commonName: log.common_name,
+                scientificName: log.scientific_name,
+                date: log.created_at,
+                count: 1,
+                imageUrl: log.image_url,
+                confidence: Number(log.confidence) || 0
+            });
+        });
+    }
+
+    // Sort unified observations by date descending
+    const sortedObservations = [...unifiedObs].sort((a, b) => {
+        const dateA = new Date(a.date).getTime();
+        const dateB = new Date(b.date).getTime();
+        return dateB - dateA;
+    });
+
+    const loadingObservations = !recentBirds && (token ? !dbLogs : false);
 
     // Notification IDs and statuses
     const birdNotifId = recentBirds && recentBirds.length > 0 ? `bird-${recentBirds[0].speciesCode}-${recentBirds[0].obsDt}` : '';
@@ -337,23 +530,32 @@ export default function DashboardPage() {
 
             {/* Row 3: Full Width Map */}
             <div className="bg-white rounded-xl shadow-sm border border-sw-gray-100 p-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-4">
-                    <h3 className="text-base font-semibold text-sw-gray-900">Interactive Geospatial Map</h3>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 pb-3 border-b border-sw-gray-100 gap-4">
+                    <h3 className="text-base font-semibold text-sw-gray-900 flex items-center gap-2">
+                        <MapPin className="text-sw-primary w-5 h-5 shrink-0" />
+                        Interactive Geospatial Map
+                    </h3>
                     
-                    <div className="flex flex-wrap items-center gap-4 text-sm">
-                        <label className="flex items-center gap-2 cursor-pointer">
-                            <input type="checkbox" checked={showBoundary} onChange={e => setShowBoundary(e.target.checked)} className="accent-sw-primary" />
-                            <span className="text-sw-gray-600 font-medium">Basin Boundary</span>
+                    <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-sw-gray-600">
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                            <input 
+                                type="checkbox" 
+                                checked={showBoundary} 
+                                onChange={e => setShowBoundary(e.target.checked)} 
+                                className="w-3.5 h-3.5 text-sw-primary border-sw-gray-300 rounded focus:ring-sw-primary/20 accent-sw-primary" 
+                            />
+                            <span>Basin Boundary</span>
                         </label>
 
-                        <div className="flex items-center gap-2">
-                            <label htmlFor="map-layer" className="text-sw-gray-500 font-medium">Overlay:</label>
+                        <div className="flex items-center gap-1.5">
+                            <label htmlFor="map-layer" className="text-sw-gray-400">Overlay:</label>
                             <select 
                                 id="map-layer"
                                 value={mapLayer} 
-                                onChange={(e) => setMapLayer(e.target.value as 'ndwi' | 'ndvi' | 'lst' | 'none')}
-                                className="border border-sw-gray-200 rounded-lg px-2 py-1.5 text-sw-gray-900 bg-sw-gray-50 outline-none focus:ring-2 focus:ring-sw-primary/20"
+                                onChange={(e) => setMapLayer(e.target.value as 'truecolor' | 'ndwi' | 'ndvi' | 'lst' | 'none')}
+                                className="border border-sw-gray-200 rounded-lg px-2 py-1 text-sw-gray-900 bg-sw-gray-50 outline-none focus:ring-2 focus:ring-sw-primary/20 font-bold"
                             >
+                                <option value="truecolor">True Color SR</option>
                                 <option value="ndwi">Water Index (NDWI)</option>
                                 <option value="ndvi">Vegetation (NDVI)</option>
                                 <option value="lst">Temperature (LST)</option>
@@ -362,28 +564,38 @@ export default function DashboardPage() {
                         </div>
 
                         {mapLayer !== 'none' && (
-                            <div className="flex items-center gap-2">
-                                <label htmlFor="map-opacity" className="text-sw-gray-500 font-medium">Opacity:</label>
+                            <div className="flex items-center gap-1.5">
+                                <label htmlFor="map-opacity" className="text-sw-gray-400">Opacity:</label>
                                 <input 
                                     id="map-opacity"
                                     type="range" 
-                                    min="0" max="1" step="0.05" 
+                                    min="0"
+                                    max="1"
+                                    step="0.05" 
                                     value={mapOpacity}
                                     onChange={(e) => setMapOpacity(parseFloat(e.target.value))}
-                                    className="w-24 accent-sw-primary"
+                                    className="w-20 h-1.5 bg-sw-gray-150 rounded-lg appearance-none cursor-pointer accent-sw-primary"
                                 />
+                                <span className="w-8 text-right text-[10px] text-sw-gray-500">{Math.round(mapOpacity * 100)}%</span>
                             </div>
                         )}
                     </div>
                 </div>
 
-                <DashboardMap 
-                    layer={mapLayer} 
-                    opacity={mapOpacity} 
-                    showBoundary={showBoundary} 
-                    recentBirds={recentBirds || []}
-                    imageDate={envData?.image_date || null}
-                />
+                <div className="relative min-h-[450px] rounded-xl overflow-hidden border border-sw-gray-200">
+                    {isClient && (
+                        <GeospatialMap
+                            layer={mapLayer}
+                            opacity={mapOpacity}
+                            showBoundary={showBoundary}
+                            showPins={true}
+                            showThreatZones={true}
+                            showHeatmap={true}
+                            pins={unifiedPins}
+                            alertThreshold={5}
+                        />
+                    )}
+                </div>
             </div>
 
             {/* Row 4: Bird Observations & Alerts */}
@@ -394,20 +606,47 @@ export default function DashboardPage() {
                         <h3 className="text-base font-semibold text-sw-gray-900">Recent Bird Observations</h3>
                     </div>
                     <div className="p-0 flex-1">
-                        {recentBirds ? (
+                        {!loadingObservations ? (
                             <ul className="divide-y divide-sw-gray-100">
-                                {recentBirds.slice(0, 5).map((bird: BirdObservation, idx: number) => (
-                                    <li key={idx} className="p-4 hover:bg-sw-gray-50 transition-colors flex justify-between items-center">
-                                        <div>
-                                            <p className="text-sm font-semibold text-sw-gray-900">{bird.comName}</p>
-                                            <p className="text-xs text-sw-gray-500 italic">{bird.sciName}</p>
+                                {sortedObservations.slice(0, 5).map((obs: UnifiedObservation) => (
+                                    <li key={obs.id} className="p-4 hover:bg-sw-gray-50 transition-colors flex justify-between items-center gap-4">
+                                        <div className="flex items-center gap-3">
+                                            {obs.imageUrl ? (
+                                                <div className="w-10 h-10 rounded-lg bg-sw-gray-100 overflow-hidden border border-sw-gray-150 shrink-0">
+                                                    <img src={obs.imageUrl} alt={obs.commonName} className="w-full h-full object-cover" />
+                                                </div>
+                                            ) : (
+                                                <div className="w-10 h-10 rounded-lg bg-sw-gray-50 flex items-center justify-center border border-sw-gray-100 text-sw-gray-400 shrink-0">
+                                                    <Bird className="w-5 h-5 text-sw-gray-400" />
+                                                </div>
+                                            )}
+                                            <div>
+                                                <div className="flex items-center gap-2">
+                                                    <p className="text-sm font-semibold text-sw-gray-900 leading-tight">{obs.commonName}</p>
+                                                    {obs.source === 'ebird' ? (
+                                                        <span className="bg-blue-50 text-blue-700 text-[9px] font-bold px-1.5 py-0.5 rounded border border-blue-100 uppercase tracking-wider animate-fade-in">
+                                                            eBird
+                                                        </span>
+                                                    ) : (
+                                                        <span className="bg-red-50 text-sw-primary text-[9px] font-bold px-1.5 py-0.5 rounded border border-red-100 uppercase tracking-wider animate-fade-in">
+                                                            SwampWatch
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="text-xs text-sw-gray-500 italic mt-0.5">{obs.scientificName}</p>
+                                            </div>
                                         </div>
-                                        <div className="text-right text-xs text-sw-gray-400">
-                                            {new Date(bird.obsDt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                                        <div className="text-right shrink-0">
+                                            <div className="text-xs text-sw-gray-500">
+                                                {new Date(obs.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                                            </div>
+                                            <div className="text-[10px] text-sw-gray-400 mt-0.5">
+                                                {new Date(obs.date).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+                                            </div>
                                         </div>
                                     </li>
                                 ))}
-                                {recentBirds.length === 0 && (
+                                {sortedObservations.length === 0 && (
                                     <li className="p-6 text-center text-sm text-sw-gray-500">No recent observations found.</li>
                                 )}
                             </ul>
@@ -448,10 +687,18 @@ export default function DashboardPage() {
 interface AlertZone {
     id: string;
     zone_name: string;
+    alert_type?: string;
     severity: string;
-    description?: string;
+    latitude?: number;
+    longitude?: number;
+    radius_meters?: number;
     is_active: boolean;
 }
+
+const alertDescriptions: Record<string, string> = {
+    drought: "Severe drought conditions detected. Water indices are dropping below critical levels.",
+    flood: "High water indices detected in basin areas. Extreme risk of overflowing and flooding.",
+};
 
 // Inline component to fetch alerts using SWR + Supabase
 function AlertsList() {
@@ -501,6 +748,7 @@ function AlertsList() {
                     critical: 'bg-red-100 text-red-700',
                 };
                 const colorClasses = colors[alert.severity as string] || 'bg-sw-gray-100 text-sw-gray-700';
+                const desc = alertDescriptions[alert.alert_type as string] || `Active ${alert.alert_type || 'environmental'} alert detected in this zone.`;
 
                 return (
                     <li key={alert.id} className="p-4 bg-white hover:bg-sw-gray-50 transition-colors flex gap-4 items-start">
@@ -514,7 +762,7 @@ function AlertsList() {
                                     {alert.severity}
                                 </span>
                             </div>
-                            <p className="text-xs text-sw-gray-500">{alert.description || 'No description provided.'}</p>
+                            <p className="text-xs text-sw-gray-500">{desc}</p>
                         </div>
                     </li>
                 );

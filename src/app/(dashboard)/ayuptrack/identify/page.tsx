@@ -110,6 +110,7 @@ interface SelectedBirdData {
     created_at?: string;
     vocal_url?: string;
     statusLabel?: string;
+    logged_by?: string;
 }
 
 interface RegionalTrendBird {
