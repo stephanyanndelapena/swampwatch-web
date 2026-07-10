@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { MapContainer, TileLayer, Polygon, Marker, Popup, Circle } from 'react-leaflet';
+import { MapContainer, TileLayer, Polygon, Marker, Popup, Circle, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
 
@@ -74,6 +74,25 @@ const CANDABA_POLYGON: [number, number][] = [
     [15.05, 120.65],
     [15.16, 120.65]
 ];
+
+function AutoFitBounds({ pins }: { pins: UnifiedPin[] }) {
+    const map = useMap();
+    const [hasFit, setHasFit] = useState(false);
+
+    useEffect(() => {
+        if (pins && pins.length > 0 && !hasFit) {
+            const bounds = L.latLngBounds(pins.map(p => [p.lat, p.lng]));
+            map.fitBounds(bounds, { padding: [50, 50], maxZoom: 13 });
+            setHasFit(true);
+        }
+    }, [pins, map, hasFit]);
+
+    useEffect(() => {
+        setHasFit(false);
+    }, [pins.length]);
+
+    return null;
+}
 
 export default function GeospatialMap({
     layer,
@@ -166,6 +185,9 @@ export default function GeospatialMap({
                 style={{ width: '100%', height: '100%', minHeight: '500px', zIndex: 1 }}
                 attributionControl={false}
             >
+                {/* Auto center and fit bounds of existing pins */}
+                <AutoFitBounds pins={pins} />
+
                 {/* ESRI World Imagery Base Layer */}
                 <TileLayer
                     url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
@@ -198,67 +220,85 @@ export default function GeospatialMap({
                 )}
 
                 {/* Validated Bird-Sighting Pins */}
-                {showPins && pins && pins.map((pin) => {
-                    const markerIcon = pin.source === 'ebird' ? eBirdIcon : swampWatchIcon;
-                    return (
-                        <Marker 
-                            key={pin.id} 
-                            position={[pin.lat, pin.lng]}
-                            icon={markerIcon}
-                        >
-                            <Popup>
-                                {pin.source === 'ebird' ? (
-                                    <div className="font-sans p-1.5 min-w-[200px]">
-                                        <div className="flex items-center gap-1.5 mb-1.5">
-                                            <span className="bg-blue-100 text-blue-800 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">
-                                                eBird Registry
-                                            </span>
-                                        </div>
-                                        <h4 className="font-bold text-sm text-sw-gray-900 m-0 leading-tight">{pin.commonName}</h4>
-                                        <p className="italic text-[11px] text-sw-gray-500 m-0 mt-0.5">{pin.scientificName}</p>
-                                        <div className="mt-3 pt-2 border-t border-sw-gray-100 text-[11px] text-sw-gray-600 space-y-1">
-                                            <div><strong>Observed Count:</strong> {pin.count} birds</div>
-                                            <div><strong>Date:</strong> {new Date(pin.date).toLocaleDateString()}</div>
-                                            <div><strong>Location:</strong> {pin.location}</div>
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <div className="font-sans p-0 min-w-[240px] max-w-[280px]">
-                                        <div className="flex items-center gap-1.5 px-3 py-2 border-b border-sw-gray-100">
-                                            <span className="bg-[#7B0000]/10 text-[#7B0000] text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">
-                                                SwampWatch Sighting
-                                            </span>
-                                        </div>
-                                        {pin.imageUrl && (
-                                            <div className="w-full h-28 bg-sw-gray-150 relative overflow-hidden">
-                                                <img 
-                                                    src={pin.imageUrl} 
-                                                    alt={pin.commonName}
-                                                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                                                />
-                                                <span className="absolute top-2 left-2 bg-green-500/90 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
-                                                    {pin.confidence}% match
+                {showPins && (() => {
+                    const coordCounts: Record<string, number> = {};
+                    const jitteredPins = (pins || []).map((pin) => {
+                        const key = `${pin.lat.toFixed(5)},${pin.lng.toFixed(5)}`;
+                        if (coordCounts[key] === undefined) {
+                            coordCounts[key] = 0;
+                            return pin;
+                        }
+                        coordCounts[key]++;
+                        
+                        // Jitter overlapping pins in circular spread (~15 meters offset)
+                        const offset = 0.00015;
+                        const angle = (coordCounts[key] * 2 * Math.PI) / 8;
+                        return {
+                            ...pin,
+                            lat: pin.lat + Math.sin(angle) * offset,
+                            lng: pin.lng + Math.cos(angle) * offset
+                        };
+                    });
+
+                    return jitteredPins.map((pin) => {
+                        const markerIcon = pin.source === 'ebird' ? eBirdIcon : swampWatchIcon;
+                        return (
+                            <Marker 
+                                key={pin.id} 
+                                position={[pin.lat, pin.lng]}
+                                icon={markerIcon}
+                            >
+                                <Popup>
+                                    {pin.source === 'ebird' ? (
+                                        <div className="font-sans p-1.5 min-w-[200px]">
+                                            <div className="flex items-center gap-1.5 mb-1.5">
+                                                <span className="bg-blue-100 text-blue-800 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">
+                                                    eBird Registry
                                                 </span>
                                             </div>
-                                        )}
-                                        <div className="p-3 space-y-1.5">
                                             <h4 className="font-bold text-sm text-sw-gray-900 m-0 leading-tight">{pin.commonName}</h4>
-                                            <p className="italic text-[11px] text-sw-gray-500 m-0">{pin.scientificName}</p>
-                                            {pin.description && (
-                                                <p className="text-[10px] text-sw-gray-600 leading-normal line-clamp-3 mt-1 bg-sw-gray-50 p-2 rounded-lg border border-sw-gray-100">
-                                                    {pin.description}
-                                                </p>
-                                            )}
-                                            <div className="text-[9px] text-sw-gray-400 font-semibold pt-1">
-                                                Verified Sighting • {new Date(pin.date).toLocaleDateString()}
+                                            <p className="italic text-[11px] text-sw-gray-500 m-0 mt-0.5">{pin.scientificName}</p>
+                                            <div className="mt-3 pt-2 border-t border-sw-gray-100 text-[11px] text-sw-gray-600 space-y-1">
+                                                <div><strong>Observed Count:</strong> {pin.count} birds</div>
+                                                <div><strong>Date:</strong> {new Date(pin.date).toLocaleDateString()}</div>
+                                                <div><strong>Location:</strong> {pin.location}</div>
                                             </div>
                                         </div>
-                                    </div>
-                                )}
-                            </Popup>
-                        </Marker>
-                    );
-                })}
+                                    ) : (
+                                        <div className="font-sans p-0 min-w-[240px] max-w-[280px]">
+                                            <div className="flex items-center gap-1.5 px-3 py-2 border-b border-sw-gray-100">
+                                                <span className="bg-[#7B0000]/10 text-[#7B0000] text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">
+                                                    SwampWatch Sighting
+                                                </span>
+                                            </div>
+                                            {pin.imageUrl && (
+                                                <div className="w-full h-28 bg-sw-gray-150 relative overflow-hidden">
+                                                    <img 
+                                                        src={pin.imageUrl} 
+                                                        alt={pin.commonName}
+                                                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                                    />
+                                                    <span className="absolute top-2 left-2 bg-green-500/90 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
+                                                        {pin.confidence}% match
+                                                    </span>
+                                                </div>
+                                            )}
+                                            <div className="p-3">
+                                                <h4 className="font-bold text-sm text-sw-gray-900 m-0 leading-tight">{pin.commonName}</h4>
+                                                <p className="italic text-[11px] text-sw-gray-500 m-0 mt-0.5">{pin.scientificName}</p>
+                                                <div className="mt-3 pt-2 border-t border-sw-gray-100 text-[11px] text-sw-gray-600 space-y-1">
+                                                    <div><strong>Observed Count:</strong> {pin.count || 1} bird(s)</div>
+                                                    <div><strong>Date:</strong> {new Date(pin.date).toLocaleDateString()}</div>
+                                                    <div><strong>Location:</strong> {pin.location}</div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </Popup>
+                            </Marker>
+                        );
+                    });
+                })()}
 
                 {/* Threat Alert Zones */}
                 {showThreatZones && pins && pins

@@ -12,6 +12,7 @@ interface BirdModalData {
     confidence?: number;
     created_at?: string;
     vocal_url?: string;
+    audio_url?: string;
     statusLabel?: string; // e.g. "Vulnerable native" for regional trends
     logged_by?: string;
 }
@@ -36,6 +37,8 @@ export default function BirdDetailModal({ isOpen, onClose, data }: BirdDetailMod
         setPrevData(data);
         setImageError(false);
     }
+
+    // No client-side Xeno-Canto requests or calculations. Bound directly to Supabase audio_url property.
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
@@ -147,21 +150,26 @@ export default function BirdDetailModal({ isOpen, onClose, data }: BirdDetailMod
 
                     <div className="space-y-3">
                         <h4 className="font-extrabold text-sw-gray-400 uppercase tracking-widest text-[11px]">
-                            ECOLOGICAL BEHAVIOR & HABITAT
+                            ECOLOGICAL BEHAVIOR &amp; HABITAT
                         </h4>
                         <p className="text-sm text-sw-gray-700 leading-relaxed bg-sw-gray-50 p-4 rounded-2xl border border-sw-gray-100">
                             {data.description}
                         </p>
                     </div>
 
-                    {/* Dynamic Vocal Recording */}
-                    {data.vocal_url && (
+                    {/* Dynamic Vocal Recording — only shown for feed logs that have an audio source */}
+                    {(data.audio_url || data.vocal_url) && (
                         <div className="space-y-2 border-t border-sw-gray-150 pt-5">
                             <span className="text-[10px] font-extrabold text-sw-gray-400 uppercase tracking-widest flex items-center gap-1">
                                 <Volume2 className="w-4 h-4 text-sw-gray-500" />
-                                Vocal Audio Recording
+                                VOCAL AUDIO RECORDING
                             </span>
-                            <audio src={data.vocal_url} controls className="w-full h-8 mt-1.5" />
+                            <audio
+                                controls
+                                preload="auto"
+                                src={data.audio_url || data.vocal_url || undefined}
+                                className="w-full mt-1.5"
+                            />
                         </div>
                     )}
                 </div>

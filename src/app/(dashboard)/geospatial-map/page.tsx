@@ -55,6 +55,7 @@ function getCoordsFromLogId(id: string): { lat: number; lng: number } {
 interface DatabaseSightingLog {
     id: string;
     user_id: string;
+    user_name?: string;
     image_url: string;
     common_name: string;
     scientific_name: string;
@@ -63,6 +64,8 @@ interface DatabaseSightingLog {
     vocal_url: string;
     status: 'pending' | 'accepted' | 'rejected';
     created_at: string;
+    latitude?: number | null;
+    longitude?: number | null;
 }
 
 export default function GeospatialMapPage() {
@@ -167,21 +170,24 @@ export default function GeospatialMapPage() {
     // 2. Process local database sighting logs
     if (Array.isArray(dbLogs)) {
         dbLogs.forEach((log, idx) => {
-            const coords = getCoordsFromLogId(log.id);
-            unifiedPins.push({
-                id: `swampwatch-${log.id}-${idx}`,
-                source: 'swampwatch',
-                lat: coords.lat,
-                lng: coords.lng,
-                commonName: log.common_name,
-                scientificName: log.scientific_name,
-                count: 1,
-                date: log.created_at,
-                location: 'Candaba Swamp Sighting',
-                imageUrl: log.image_url,
-                confidence: Number(log.confidence) || 0,
-                description: log.description
-            });
+            if (log.latitude !== null && log.latitude !== undefined && log.longitude !== null && log.longitude !== undefined) {
+                const lat = Number(log.latitude);
+                const lng = Number(log.longitude);
+                unifiedPins.push({
+                    id: `swampwatch-${log.id}-${idx}`,
+                    source: 'swampwatch',
+                    lat: lat,
+                    lng: lng,
+                    commonName: log.common_name,
+                    scientificName: log.scientific_name,
+                    count: 1,
+                    date: log.created_at,
+                    location: `Candaba Swamp (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+                    imageUrl: log.image_url,
+                    confidence: Number(log.confidence) || 0,
+                    description: log.description
+                });
+            }
         });
     }
 

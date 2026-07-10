@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS public.identification_logs (
     confidence NUMERIC(5,2) NOT NULL,
     description TEXT,
     vocal_url TEXT,
+    audio_url TEXT,
     status VARCHAR(50) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL

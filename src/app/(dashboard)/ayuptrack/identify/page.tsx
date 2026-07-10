@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import useSWR from 'swr';
 import {
     Bird, Upload, Check, Activity, Clock,
@@ -10,6 +10,7 @@ import { createClient } from '@/app/lib/supabase/client';
 import SkeletonLoader from '@/components/ui/SkeletonLoader';
 import { showToast } from '@/components/ui/Toast';
 import BirdDetailModal from '@/components/ui/BirdDetailModal';
+import { resolveMedia } from '@/lib/media/aggregator';
 
 const fetcherWithToken = async ([url, token]: [string, string]) => {
     const res = await fetch(url, {
@@ -28,8 +29,11 @@ interface IdentificationLog {
     confidence: number;
     description: string;
     vocal_url: string;
+    audio_url?: string;
     status: 'pending' | 'accepted' | 'rejected';
     created_at: string;
+    latitude?: number | null;
+    longitude?: number | null;
 }
 
 // Regional trends mockup cards for Candaba Swamp famous species with high-quality Wikimedia images
@@ -109,6 +113,7 @@ interface SelectedBirdData {
     confidence?: number;
     created_at?: string;
     vocal_url?: string;
+    audio_url?: string;
     statusLabel?: string;
     logged_by?: string;
 }
@@ -135,8 +140,70 @@ export default function AyupTrackIdentifyPage() {
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const [processing, setProcessing] = useState(false);
     const [classificationResult, setClassificationResult] = useState<IdentificationLog | null>(null);
+
+    // Dynamic Regional Trends Images State
+    const [trendImages, setTrendImages] = useState<Record<string, string>>({});
+
+    useEffect(() => {
+        const fetchTrendImages = async () => {
+            const resolved: Record<string, string> = {};
+            for (const bird of REGIONAL_TRENDS) {
+                try {
+                    const media = await resolveMedia(bird.sciName);
+                    if (media.photoUrl) {
+                        resolved[bird.sciName] = media.photoUrl;
+                    }
+                } catch (e) {
+                    console.error('Failed to resolve trend image for', bird.name, e);
+                }
+            }
+            setTrendImages(resolved);
+        };
+        fetchTrendImages();
+    }, []);
+    
+    // Geolocation States
+    const [latitude, setLatitude] = useState<number | null>(null);
+    const [longitude, setLongitude] = useState<number | null>(null);
     
     const fileInputRef = useRef<HTMLInputElement>(null);
+
+    const captureCoordinates = useCallback(() => {
+        if (!navigator.geolocation) {
+            showToast('info', 'Geolocation is not supported by your browser.');
+            return;
+        }
+
+        const onSuccess = (position: GeolocationPosition) => {
+            setLatitude(position.coords.latitude);
+            setLongitude(position.coords.longitude);
+            console.log('GPS Coordinates Captured:', position.coords.latitude, position.coords.longitude);
+        };
+
+        const onError = (error: GeolocationPositionError) => {
+            console.warn('Geolocation capture failed with high accuracy:', error.message);
+            // Fallback to low accuracy (IP/Wi-Fi triangulation)
+            navigator.geolocation.getCurrentPosition(
+                onSuccess,
+                (fallbackError) => {
+                    console.error('Geolocation capture failed entirely:', fallbackError.message);
+                    showToast('info', 'Location access is required to plot your sighting on the map grid. Please allow location permissions.');
+                },
+                { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+            );
+        };
+
+        navigator.geolocation.getCurrentPosition(
+            onSuccess,
+            onError,
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+    }, []);
+
+    // Pre-fetch device coordinates on mount
+    useEffect(() => {
+        captureCoordinates();
+    }, [captureCoordinates]);
 
     // Load auth session
     useEffect(() => {
@@ -196,6 +263,7 @@ export default function AyupTrackIdentifyPage() {
                 setSelectedFile(file);
                 setPreviewUrl(URL.createObjectURL(file));
                 setClassificationResult(null);
+                captureCoordinates();
             } else {
                 showToast('error', 'Please upload a valid image file.');
             }
@@ -208,6 +276,7 @@ export default function AyupTrackIdentifyPage() {
             setSelectedFile(file);
             setPreviewUrl(URL.createObjectURL(file));
             setClassificationResult(null);
+            captureCoordinates();
         }
     };
 
@@ -224,6 +293,8 @@ export default function AyupTrackIdentifyPage() {
 
         const formData = new FormData();
         formData.append('file', selectedFile);
+        if (latitude !== null) formData.append('latitude', String(latitude));
+        if (longitude !== null) formData.append('longitude', String(longitude));
 
         try {
             const res = await fetch('/api/ayuptrack/identify', {
@@ -271,6 +342,7 @@ export default function AyupTrackIdentifyPage() {
             confidence: log.confidence,
             created_at: log.created_at,
             vocal_url: log.vocal_url,
+            audio_url: log.audio_url,
             logged_by: log.user_name
         });
         setIsModalOpen(true);
@@ -280,6 +352,8 @@ export default function AyupTrackIdentifyPage() {
         setSelectedFile(null);
         setPreviewUrl(null);
         setClassificationResult(null);
+        setLatitude(null);
+        setLongitude(null);
     };
 
     return (
@@ -492,29 +566,35 @@ export default function AyupTrackIdentifyPage() {
                                         Candaba Swamp Regional Trends
                                     </h3>
                                     <div className="grid grid-cols-2 gap-3">
-                                        {REGIONAL_TRENDS.map((bird) => (
-                                            <div 
-                                                key={bird.name} 
-                                                onClick={() => handleTrendClick(bird)}
-                                                className="p-3 bg-sw-gray-50/50 hover:bg-sw-gray-100 border border-sw-gray-200 rounded-xl space-y-2 cursor-pointer transition-all hover:shadow-sm"
-                                            >
-                                                <div className="flex items-center gap-2">
-                                                    <BirdImageWithFallback 
-                                                        src={bird.imageUrl} 
-                                                        alt={bird.name}
-                                                        className="w-10 h-10 rounded-full object-cover shrink-0 border border-sw-gray-200"
-                                                        fallbackLetter={bird.name.charAt(0).toUpperCase()}
-                                                    />
-                                                    <div className="text-left min-w-0">
-                                                        <span className="text-[11px] font-bold text-sw-gray-700 leading-tight block truncate">{bird.name}</span>
-                                                        <span className="text-[9px] italic text-sw-gray-450 block truncate">{bird.sciName}</span>
+                                        {REGIONAL_TRENDS.map((bird) => {
+                                            const resolvedPic = trendImages[bird.sciName] || bird.imageUrl;
+                                            return (
+                                                <div 
+                                                    key={bird.name} 
+                                                    onClick={() => handleTrendClick({
+                                                        ...bird,
+                                                        imageUrl: resolvedPic
+                                                    })}
+                                                    className="p-3 bg-sw-gray-50/50 hover:bg-sw-gray-100 border border-sw-gray-200 rounded-xl space-y-2 cursor-pointer transition-all hover:shadow-sm"
+                                                >
+                                                    <div className="flex items-center gap-2">
+                                                        <BirdImageWithFallback 
+                                                            src={resolvedPic} 
+                                                            alt={bird.name}
+                                                            className="w-10 h-10 rounded-full object-cover shrink-0 border border-sw-gray-200"
+                                                            fallbackLetter={bird.name.charAt(0).toUpperCase()}
+                                                        />
+                                                        <div className="text-left min-w-0">
+                                                            <span className="text-[11px] font-bold text-sw-gray-700 leading-tight block truncate">{bird.name}</span>
+                                                            <span className="text-[9px] italic text-sw-gray-450 block truncate">{bird.sciName}</span>
+                                                        </div>
                                                     </div>
+                                                    <p className="text-[9px] text-sw-gray-500 leading-tight line-clamp-2 pt-1 border-t border-sw-gray-100 text-left">
+                                                        {bird.desc}
+                                                    </p>
                                                 </div>
-                                                <p className="text-[9px] text-sw-gray-500 leading-tight line-clamp-2 pt-1 border-t border-sw-gray-100 text-left">
-                                                    {bird.desc}
-                                                </p>
-                                            </div>
-                                        ))}
+                                            );
+                                        })}
                                     </div>
                                 </div>
                                 <p className="text-[9px] text-sw-gray-400 italic leading-normal border-t border-sw-gray-100 pt-3 mt-4">
@@ -583,19 +663,6 @@ export default function AyupTrackIdentifyPage() {
                                             </p>
                                         </div>
 
-                                        {/* Vocal playback widget (stops propagation so clicking controls doesn't trigger modal) */}
-                                        {log.vocal_url && (
-                                            <div 
-                                                onClick={(e) => e.stopPropagation()} 
-                                                className="pt-2 border-t border-sw-gray-50"
-                                            >
-                                                <span className="text-[9px] font-bold text-sw-gray-400 uppercase tracking-wider block mb-1 flex items-center gap-1">
-                                                    <Volume2 className="w-3.5 h-3.5 text-sw-gray-500 shrink-0" />
-                                                    Avian Audio Vocalization
-                                                </span>
-                                                <audio src={log.vocal_url} controls className="w-full h-7 mt-1 text-xs" />
-                                            </div>
-                                        )}
                                     </div>
                                 </div>
                             ))}
@@ -616,6 +683,7 @@ export default function AyupTrackIdentifyPage() {
                 onClose={() => setIsModalOpen(false)}
                 data={selectedBird}
             />
+
         </div>
     );
 }

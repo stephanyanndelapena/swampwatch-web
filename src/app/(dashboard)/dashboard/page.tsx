@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import useSWR from 'swr';
 import { useState, useEffect } from 'react';
-import { MapPin, Bell, Leaf, Bird, AlertTriangle, TrendingUp, TrendingDown, Eye, Sliders, Layers, Radio } from 'lucide-react';
+import { MapPin, Bell, Leaf, Bird, AlertTriangle, TrendingUp, TrendingDown, Eye, Sliders, Layers, Radio, Activity, User as UserIcon } from 'lucide-react';
 import { ResponsiveContainer, ComposedChart, Area } from 'recharts';
 import HealthScoreRing from '@/components/ui/HealthScoreRing';
 import SkeletonLoader from '@/components/ui/SkeletonLoader';
@@ -52,9 +52,26 @@ function getCoordsFromLogId(id: string): { lat: number; lng: number } {
     return { lat, lng };
 }
 
+interface AlertZone {
+    id: string;
+    zone_name: string;
+    alert_type?: string;
+    severity: string;
+    latitude?: number;
+    longitude?: number;
+    radius_meters?: number;
+    is_active: boolean;
+}
+
+const alertDescriptions: Record<string, string> = {
+    drought: "Severe drought conditions detected. Water indices are dropping below critical levels.",
+    flood: "High water indices detected in basin areas. Extreme risk of overflowing and flooding.",
+};
+
 interface DatabaseSightingLog {
     id: string;
     user_id: string;
+    user_name?: string;
     image_url: string;
     common_name: string;
     scientific_name: string;
@@ -63,6 +80,8 @@ interface DatabaseSightingLog {
     vocal_url: string;
     status: 'pending' | 'accepted' | 'rejected';
     created_at: string;
+    latitude?: number | null;
+    longitude?: number | null;
 }
 
 interface UnifiedObservation {
@@ -184,21 +203,24 @@ export default function DashboardPage() {
     // 2. Process local database sighting logs
     if (Array.isArray(dbLogs)) {
         dbLogs.forEach((log, idx) => {
-            const coords = getCoordsFromLogId(log.id);
-            unifiedPins.push({
-                id: `swampwatch-${log.id}-${idx}`,
-                source: 'swampwatch',
-                lat: coords.lat,
-                lng: coords.lng,
-                commonName: log.common_name,
-                scientificName: log.scientific_name,
-                count: 1,
-                date: log.created_at,
-                location: 'Candaba Swamp Sighting',
-                imageUrl: log.image_url,
-                confidence: Number(log.confidence) || 0,
-                description: log.description
-            });
+            if (log.latitude !== null && log.latitude !== undefined && log.longitude !== null && log.longitude !== undefined) {
+                const lat = Number(log.latitude);
+                const lng = Number(log.longitude);
+                unifiedPins.push({
+                    id: `swampwatch-${log.id}-${idx}`,
+                    source: 'swampwatch',
+                    lat: lat,
+                    lng: lng,
+                    commonName: log.common_name,
+                    scientificName: log.scientific_name,
+                    count: 1,
+                    date: log.created_at,
+                    location: `Candaba Swamp (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+                    imageUrl: log.image_url,
+                    confidence: Number(log.confidence) || 0,
+                    description: log.description
+                });
+            }
         });
     }
 
@@ -249,14 +271,85 @@ export default function DashboardPage() {
 
     const loadingObservations = !recentBirds && (token ? !dbLogs : false);
 
-    // Notification IDs and statuses
-    const birdNotifId = recentBirds && recentBirds.length > 0 ? `bird-${recentBirds[0].speciesCode}-${recentBirds[0].obsDt}` : '';
-    const envNotifId = envData ? `env-${envData.image_date}` : '';
+    // Fetch active alert zones from Supabase
+    const { data: alertZones } = useSWR<AlertZone[]>('alerts', async () => {
+        const { createClient } = await import('@/app/lib/supabase/client');
+        const supabase = createClient();
+        const { data, error } = await supabase.from('alert_zones').select('*').eq('is_active', true).limit(5);
+        if (error) throw error;
+        return data || [];
+    }, { refreshInterval: 1800000 });
 
-    const isBirdUnread = birdNotifId ? !readNotifications[birdNotifId] : false;
-    const isEnvUnread = envNotifId ? !readNotifications[envNotifId] : false;
+    interface NotificationItem {
+        id: string;
+        type: 'env' | 'alert' | 'ebird' | 'swampwatch';
+        title: string;
+        description: string;
+        date: string;
+        timestamp: number;
+    }
 
-    const hasUnread = isBirdUnread || isEnvUnread;
+    const notifications: NotificationItem[] = [];
+
+    // 1. Environmental Analytics
+    if (envData) {
+        notifications.push({
+            id: `env-${envData.image_date}`,
+            type: 'env',
+            title: 'Environmental Data Updated',
+            description: `Latest Sentinel-2 imagery processed. Water Index (NDWI) is ${envData.ndwi.toFixed(2)}, Vegetation Index (NDVI) is ${envData.ndvi.toFixed(2)}, Land Surface Temp is ${envData.lst.toFixed(1)}°C.`,
+            date: envData.image_date,
+            timestamp: new Date(envData.image_date).getTime()
+        });
+    }
+
+    // 2. Geospatial Map (Alert Zones)
+    if (Array.isArray(alertZones)) {
+        alertZones.forEach(alert => {
+            const desc = alertDescriptions[alert.alert_type as string] || `Active ${alert.alert_type || 'environmental'} alert detected in this zone.`;
+            notifications.push({
+                id: `alert-${alert.id}`,
+                type: 'alert',
+                title: `Geospatial Alert: ${alert.zone_name}`,
+                description: `${desc} Severity level is ${alert.severity}.`,
+                date: new Date().toISOString().split('T')[0], // alert zones are active now
+                timestamp: Date.now() // current active alert has highest priority
+            });
+        });
+    }
+
+    // 3. AyupTrack - eBird logs
+    if (Array.isArray(recentBirds) && recentBirds.length > 0) {
+        const latestBird = recentBirds[0];
+        notifications.push({
+            id: `ebird-${latestBird.speciesCode}-${latestBird.obsDt}`,
+            type: 'ebird',
+            title: 'New eBird Observation',
+            description: `A ${latestBird.comName} (${latestBird.sciName}) was logged in the surrounding Candaba region.`,
+            date: latestBird.obsDt,
+            timestamp: new Date(latestBird.obsDt).getTime()
+        });
+    }
+
+    // 4. AyupTrack - SwampWatch logs (user logged bird)
+    if (Array.isArray(dbLogs) && dbLogs.length > 0) {
+        const sortedDbLogs = [...dbLogs].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+        const latestDbLog = sortedDbLogs[0];
+        notifications.push({
+            id: `swampwatch-${latestDbLog.id}`,
+            type: 'swampwatch',
+            title: 'User Sighting Logged',
+            description: `${latestDbLog.user_name || 'A user'} logged a ${latestDbLog.common_name} (${latestDbLog.scientific_name}) in AyupTrack with ${Math.round(latestDbLog.confidence)}% confidence.`,
+            date: latestDbLog.created_at,
+            timestamp: new Date(latestDbLog.created_at).getTime()
+        });
+    }
+
+    // Sort notifications by timestamp descending
+    const sortedNotifications = [...notifications].sort((a, b) => b.timestamp - a.timestamp);
+
+    const unreadCount = sortedNotifications.filter(n => !readNotifications[n.id]).length;
+    const hasUnread = unreadCount > 0;
 
     const markAsRead = (id: string) => {
         if (!id) return;
@@ -270,8 +363,9 @@ export default function DashboardPage() {
     const markAllAsRead = () => {
         setReadNotifications(prev => {
             const updated = { ...prev };
-            if (birdNotifId) updated[birdNotifId] = true;
-            if (envNotifId) updated[envNotifId] = true;
+            sortedNotifications.forEach(n => {
+                updated[n.id] = true;
+            });
             localStorage.setItem('sw-read-notifications', JSON.stringify(updated));
             return updated;
         });
@@ -310,36 +404,49 @@ export default function DashboardPage() {
                                     Mark all read
                                 </button>
                             </div>
-                            <div className="max-h-[300px] overflow-y-auto">
-                                {recentBirds && recentBirds.length > 0 && (
-                                    <div 
-                                        onClick={() => markAsRead(birdNotifId)}
-                                        className={`p-4 border-b border-sw-gray-50 hover:bg-sw-gray-50 transition-colors cursor-pointer ${isBirdUnread ? '' : 'opacity-70'}`}
-                                    >
-                                        <div className="flex justify-between items-start mb-1">
-                                            <p className="text-sm font-semibold text-sw-gray-900">Recent Bird Sighting</p>
-                                            {isBirdUnread && <span className="w-2 h-2 rounded-full bg-sw-primary mt-1"></span>}
+                            <div className="max-h-[300px] overflow-y-auto divide-y divide-sw-gray-50">
+                                {sortedNotifications.map((n) => {
+                                    const isUnread = !readNotifications[n.id];
+                                    
+                                    // Choose icon color & element based on type
+                                    let iconColor = 'text-blue-500 bg-blue-50';
+                                    let IconComponent = Bird;
+                                    if (n.type === 'env') {
+                                        iconColor = 'text-green-500 bg-green-50';
+                                        IconComponent = Leaf;
+                                    } else if (n.type === 'alert') {
+                                        iconColor = 'text-red-500 bg-red-50';
+                                        IconComponent = AlertTriangle;
+                                    } else if (n.type === 'swampwatch') {
+                                        iconColor = 'text-sw-primary bg-red-50';
+                                        IconComponent = UserIcon;
+                                    }
+
+                                    return (
+                                        <div 
+                                            key={n.id}
+                                            onClick={() => markAsRead(n.id)}
+                                            className={`p-4 hover:bg-sw-gray-50/80 transition-colors cursor-pointer flex gap-3 items-start ${isUnread ? '' : 'opacity-65'}`}
+                                        >
+                                            <div className={`p-1.5 rounded-lg ${iconColor} shrink-0`}>
+                                                <IconComponent className="w-4 h-4" />
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                                <div className="flex justify-between items-start mb-0.5">
+                                                    <p className="text-xs font-bold text-sw-gray-900 leading-snug truncate pr-2">{n.title}</p>
+                                                    {isUnread && <span className="w-2 h-2 rounded-full bg-sw-primary mt-1.5 shrink-0"></span>}
+                                                </div>
+                                                <p className="text-[11px] text-sw-gray-500 leading-normal line-clamp-2">{n.description}</p>
+                                                <p className="text-[9px] text-sw-gray-405 mt-1.5 font-medium">
+                                                    {new Date(n.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                                                </p>
+                                            </div>
                                         </div>
-                                        <p className="text-xs text-sw-gray-500 line-clamp-2">A {recentBirds[0].comName} was recently logged in the Candaba Marsh hotspot on {new Date(recentBirds[0].obsDt).toLocaleDateString()}.</p>
-                                        <p className="text-[10px] text-sw-gray-400 mt-2">Latest data</p>
-                                    </div>
-                                )}
-                                {envData && (
-                                    <div 
-                                        onClick={() => markAsRead(envNotifId)}
-                                        className={`p-4 hover:bg-sw-gray-50 transition-colors cursor-pointer ${isEnvUnread ? '' : 'opacity-70'}`}
-                                    >
-                                        <div className="flex justify-between items-start mb-1">
-                                            <p className="text-sm font-semibold text-sw-gray-900">Environmental Data Updated</p>
-                                            {isEnvUnread && <span className="w-2 h-2 rounded-full bg-sw-primary mt-1"></span>}
-                                        </div>
-                                        <p className="text-xs text-sw-gray-500 line-clamp-2">Latest Sentinel-2 satellite imagery processed. Current Water Index (NDWI) is {envData.ndwi.toFixed(2)}.</p>
-                                        <p className="text-[10px] text-sw-gray-400 mt-2">From {envData.image_date}</p>
-                                    </div>
-                                )}
-                                {(!recentBirds || recentBirds.length === 0) && !envData && (
-                                    <div className="p-4 text-center text-sm text-sw-gray-500">
-                                        No new notifications
+                                    );
+                                })}
+                                {sortedNotifications.length === 0 && (
+                                    <div className="p-6 text-center text-xs text-sw-gray-500">
+                                        No active notifications
                                     </div>
                                 )}
                             </div>
@@ -684,21 +791,7 @@ export default function DashboardPage() {
     );
 }
 
-interface AlertZone {
-    id: string;
-    zone_name: string;
-    alert_type?: string;
-    severity: string;
-    latitude?: number;
-    longitude?: number;
-    radius_meters?: number;
-    is_active: boolean;
-}
-
-const alertDescriptions: Record<string, string> = {
-    drought: "Severe drought conditions detected. Water indices are dropping below critical levels.",
-    flood: "High water indices detected in basin areas. Extreme risk of overflowing and flooding.",
-};
+// Note: AlertZone and alertDescriptions moved to top of file to be shared with notifications feed.
 
 // Inline component to fetch alerts using SWR + Supabase
 function AlertsList() {
