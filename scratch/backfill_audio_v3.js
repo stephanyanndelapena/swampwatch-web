@@ -1,3 +1,4 @@
+/* eslint-disable */
 /**
  * backfill_audio_v3.js
  * Run after adding XENO_CANTO_API_KEY to .env.local:

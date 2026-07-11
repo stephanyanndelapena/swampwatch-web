@@ -361,7 +361,7 @@ export default function AyupTrackIdentifyPage() {
             {/* Header section */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-sw-gray-150 pb-5">
                 <div>
-                    <h1 className="text-3xl font-extrabold text-[#7B0000] tracking-tight flex items-center gap-2">
+                    <h1 className="text-3xl font-extrabold text-sw-gray-900 tracking-tight flex items-center gap-2">
                         <Bird className="text-sw-primary w-8 h-8 shrink-0" />
                         AyupTrack AI Sighting Log
                     </h1>

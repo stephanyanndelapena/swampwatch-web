@@ -35,7 +35,7 @@ export default function AuthLayout({ children, title, subtitle }: AuthLayoutProp
                     
                     {/* Branding Header */}
                     <div className="flex items-center gap-5 mb-10">
-                        <div className="w-20 h-24 flex-shrink-0">
+                        <div className="w-24 h-28 flex-shrink-0">
                             <Image 
                                 src={logoImg} 
                                 alt="SwampWatch Logo" 
@@ -44,7 +44,7 @@ export default function AuthLayout({ children, title, subtitle }: AuthLayoutProp
                             />
                         </div>
                         <div className="flex flex-col justify-center">
-                            <h1 className="text-5xl font-extrabold text-[#7B0000] leading-none tracking-tight">SwampWatch</h1>
+                            <h1 className="text-5xl font-extrabold text-[#7B0000] dark:text-[#ffffff] leading-none tracking-tight">SwampWatch</h1>
                             <p className="text-[12px] font-bold text-sw-gray-500 tracking-[0.24em] mt-2 uppercase leading-none">CANDABA SWAMP</p>
                         </div>
                     </div>

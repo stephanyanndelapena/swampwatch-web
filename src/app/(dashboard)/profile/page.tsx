@@ -2,17 +2,44 @@
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/app/lib/supabase/client';
-import { Edit, Mail, History, Camera, Bird, Shield } from 'lucide-react';
+import { Edit, Mail, History, Camera, Bird, Shield, User, Phone } from 'lucide-react';
 import Link from 'next/link';
+
+interface SightingLog {
+    id: string;
+    user_id: string;
+    image_url: string;
+    common_name: string;
+    scientific_name: string;
+    confidence: number;
+    description: string;
+    vocal_url?: string | null;
+    audio_url?: string | null;
+    status: 'pending' | 'accepted' | 'rejected';
+    created_at: string;
+    latitude?: number | null;
+    longitude?: number | null;
+}
 
 export default function ProfilePage() {
     const [userName, setUserName] = useState<string>('Loading...');
     const [userEmail, setUserEmail] = useState<string>('');
     const [userRole, setUserRole] = useState<string | null>(null);
     const [isEditing, setIsEditing] = useState(false);
-    const [editName, setEditName] = useState('');
-    const [editPassword, setEditPassword] = useState('');
-    const [sightings, setSightings] = useState<any[]>([]);
+
+    // Profile metadata fields
+    const [firstName, setFirstName] = useState('');
+    const [lastName, setLastName] = useState('');
+    const [contactNumber, setContactNumber] = useState('');
+    const [usernameVal, setUsernameVal] = useState('');
+
+    // Input fields for edit form
+    const [editFirstName, setEditFirstName] = useState('');
+    const [editLastName, setEditLastName] = useState('');
+    const [editContactNumber, setEditContactNumber] = useState('');
+    const [editUsername, setEditUsername] = useState('');
+
+    const [sightings, setSightings] = useState<SightingLog[]>([]);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -22,8 +49,28 @@ export default function ProfilePage() {
             if (user) {
                 const name = user.user_metadata?.full_name || 'SwampWatch User';
                 setUserName(name);
-                setEditName(name);
                 setUserEmail(user.email || '');
+
+                let fName = user.user_metadata?.first_name || '';
+                let lName = user.user_metadata?.last_name || '';
+                if (!fName && !lName && name) {
+                    const parts = name.split(' ');
+                    fName = parts[0] || '';
+                    lName = parts.slice(1).join(' ') || '';
+                }
+
+                const uName = user.user_metadata?.username || '';
+                const contact = user.user_metadata?.contact_number || '';
+
+                setFirstName(fName);
+                setLastName(lName);
+                setUsernameVal(uName);
+                setContactNumber(contact);
+
+                setEditFirstName(fName);
+                setEditLastName(lName);
+                setEditUsername(uName);
+                setEditContactNumber(contact);
 
                 // Fetch role from profiles table
                 const { data: profile } = await supabase
@@ -53,17 +100,30 @@ export default function ProfilePage() {
 
     const handleSaveProfile = async () => {
         const supabase = createClient();
-        const updates: { data: { full_name: string }; password?: string } = { data: { full_name: editName } };
         
-        if (editPassword) {
-            updates.password = editPassword;
+        if (!editFirstName.trim()) {
+            alert('First Name is required');
+            return;
         }
+
+        const updates = {
+            data: {
+                first_name: editFirstName,
+                last_name: editLastName,
+                username: editUsername,
+                contact_number: editContactNumber,
+                full_name: `${editFirstName} ${editLastName}`.trim()
+            }
+        };
 
         const { error } = await supabase.auth.updateUser(updates);
         if (!error) {
-            setUserName(editName);
+            setFirstName(editFirstName);
+            setLastName(editLastName);
+            setUsernameVal(editUsername);
+            setContactNumber(editContactNumber);
+            setUserName(`${editFirstName} ${editLastName}`.trim());
             setIsEditing(false);
-            setEditPassword('');
         } else {
             alert(error.message);
         }
@@ -147,60 +207,141 @@ export default function ProfilePage() {
             <div className="max-w-6xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-3 gap-10">
                 {/* Left Column */}
                 <div className="lg:col-span-2 space-y-10">
-                    {/* Actions & Info Card */}
-                    <div className="bg-white rounded-2xl p-6 shadow-sm border border-sw-gray-100 flex items-center justify-between">
-                        <div className="flex gap-6 text-sm">
-                            <div className="flex flex-col gap-1">
+                    {/* Personal Details Information Card */}
+                    <div className="bg-white rounded-2xl p-6 shadow-sm border border-sw-gray-100 space-y-6">
+                        <div className="flex justify-between items-center border-b border-sw-gray-50 pb-4">
+                            <h3 className="font-bold text-sw-gray-900 text-md tracking-tight flex items-center gap-2">
+                                <User className="w-5 h-5 text-[#7B2424]" />
+                                Personal Details
+                            </h3>
+                            {!isEditing && (
+                                <button 
+                                    onClick={() => {
+                                        setEditFirstName(firstName);
+                                        setEditLastName(lastName);
+                                        setEditUsername(usernameVal);
+                                        setEditContactNumber(contactNumber);
+                                        setIsEditing(true);
+                                    }}
+                                    className="flex items-center gap-2 bg-[#7B2424]/10 text-[#7B2424] hover:bg-[#7B2424] hover:text-white px-5 py-2.5 rounded-xl transition-all duration-300 font-semibold text-sm shadow-sm cursor-pointer"
+                                >
+                                    <Edit className="w-4 h-4" />
+                                    Edit Profile
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
+                            <div className="flex flex-col gap-1.5">
+                                <span className="text-sw-gray-400 font-semibold text-xs uppercase tracking-wider">Username</span>
+                                <span className="text-sw-gray-800 font-semibold">
+                                    {usernameVal 
+                                        ? (usernameVal.startsWith('@') ? usernameVal : `@${usernameVal}`) 
+                                        : <em className="text-sw-gray-400 font-normal">Not configured</em>
+                                    }
+                                </span>
+                            </div>
+                            <div className="flex flex-col gap-1.5">
                                 <span className="text-sw-gray-400 font-semibold text-xs uppercase tracking-wider">Email Address</span>
-                                <span className="text-sw-gray-800 font-medium flex items-center gap-2"><Mail className="w-4 h-4 text-[#7B2424]" /> {userEmail}</span>
+                                <span className="text-sw-gray-800 font-semibold flex items-center gap-2">
+                                    <Mail className="w-4 h-4 text-[#7B2424] shrink-0" /> {userEmail}
+                                </span>
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                                <span className="text-sw-gray-400 font-semibold text-xs uppercase tracking-wider">First Name</span>
+                                <span className="text-sw-gray-800 font-semibold">{firstName || <em className="text-sw-gray-400 font-normal">Not configured</em>}</span>
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                                <span className="text-sw-gray-400 font-semibold text-xs uppercase tracking-wider">Last Name</span>
+                                <span className="text-sw-gray-800 font-semibold">{lastName || <em className="text-sw-gray-400 font-normal">Not configured</em>}</span>
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                                <span className="text-sw-gray-400 font-semibold text-xs uppercase tracking-wider">Contact Number</span>
+                                <span className="text-sw-gray-800 font-semibold flex items-center gap-2">
+                                    <Phone className="w-4 h-4 text-[#7B2424] shrink-0" /> {contactNumber || <em className="text-sw-gray-400 font-normal">Not configured</em>}
+                                </span>
                             </div>
                         </div>
-                        {!isEditing && (
-                            <button 
-                                onClick={() => setIsEditing(true)}
-                                className="flex items-center gap-2 bg-[#7B2424]/10 text-[#7B2424] hover:bg-[#7B2424] hover:text-white px-5 py-2.5 rounded-xl transition-all duration-300 font-semibold text-sm shadow-sm"
-                            >
-                                <Edit className="w-4 h-4" />
-                                Edit Profile
-                            </button>
-                        )}
                     </div>
 
                     {/* Inline Edit Form */}
                     {isEditing && (
-                        <div className="bg-white rounded-2xl p-6 shadow-sm border border-sw-gray-100 mb-8">
-                            <div className="flex items-center gap-2 mb-4 text-[#7B2424] font-bold">
+                        <div className="bg-white rounded-2xl p-6 shadow-sm border border-sw-gray-100 mb-8 space-y-6">
+                            <div className="flex items-center gap-2 border-b border-sw-gray-50 pb-3 text-[#7B2424] font-bold">
                                 <Shield className="w-5 h-5" />
-                                <h3>Account Security Settings</h3>
+                                <h3>Edit Profile Information</h3>
                             </div>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
+                            
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 <div>
                                     <label className="block text-xs font-bold text-sw-gray-600 uppercase tracking-wider mb-2">
-                                        Full Name
+                                        Username
                                     </label>
                                     <input 
                                         type="text" 
-                                        value={editName}
-                                        onChange={(e) => setEditName(e.target.value)}
-                                        className="w-full bg-sw-gray-50 border border-sw-gray-200 rounded-xl outline-none text-sw-gray-900 px-4 py-3 text-sm focus:ring-2 focus:ring-[#7B2424]/30 focus:border-[#7B2424] transition-all shadow-inner"
+                                        value={editUsername}
+                                        onChange={(e) => setEditUsername(e.target.value)}
+                                        className="w-full bg-sw-gray-50 border border-sw-gray-250 rounded-xl outline-none text-sw-gray-900 px-4 py-3 text-sm focus:ring-2 focus:ring-[#7B2424]/30 focus:border-[#7B2424] transition-all"
+                                        placeholder="e.g. jdoe123"
                                     />
                                 </div>
+                                
                                 <div>
                                     <label className="block text-xs font-bold text-sw-gray-600 uppercase tracking-wider mb-2">
-                                        New Password
+                                        Contact Number
                                     </label>
                                     <input 
-                                        type="password" 
-                                        value={editPassword}
-                                        onChange={(e) => setEditPassword(e.target.value)}
-                                        placeholder="Leave blank to keep current"
-                                        className="w-full bg-sw-gray-50 border border-sw-gray-200 rounded-xl outline-none text-sw-gray-900 px-4 py-3 text-sm focus:ring-2 focus:ring-[#7B2424]/30 focus:border-[#7B2424] transition-all placeholder:text-sw-gray-400 shadow-inner"
+                                        type="text" 
+                                        value={editContactNumber}
+                                        onChange={(e) => setEditContactNumber(e.target.value)}
+                                        className="w-full bg-sw-gray-50 border border-sw-gray-250 rounded-xl outline-none text-sw-gray-900 px-4 py-3 text-sm focus:ring-2 focus:ring-[#7B2424]/30 focus:border-[#7B2424] transition-all"
+                                        placeholder="e.g. +639171234567"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-sw-gray-600 uppercase tracking-wider mb-2">
+                                        First Name
+                                    </label>
+                                    <input 
+                                        type="text" 
+                                        value={editFirstName}
+                                        onChange={(e) => setEditFirstName(e.target.value)}
+                                        className="w-full bg-sw-gray-50 border border-sw-gray-250 rounded-xl outline-none text-sw-gray-900 px-4 py-3 text-sm focus:ring-2 focus:ring-[#7B2424]/30 focus:border-[#7B2424] transition-all"
+                                        placeholder="First Name"
+                                        required
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-sw-gray-600 uppercase tracking-wider mb-2">
+                                        Last Name
+                                    </label>
+                                    <input 
+                                        type="text" 
+                                        value={editLastName}
+                                        onChange={(e) => setEditLastName(e.target.value)}
+                                        className="w-full bg-sw-gray-50 border border-sw-gray-250 rounded-xl outline-none text-sw-gray-900 px-4 py-3 text-sm focus:ring-2 focus:ring-[#7B2424]/30 focus:border-[#7B2424] transition-all"
+                                        placeholder="Last Name"
                                     />
                                 </div>
                             </div>
-                            <div className="flex gap-3 justify-end pt-2 border-t border-sw-gray-50">
-                                <button onClick={() => { setIsEditing(false); setEditPassword(''); }} className="px-5 py-2.5 text-sm font-semibold text-sw-gray-600 hover:bg-sw-gray-100 rounded-xl transition-all duration-200">Cancel</button>
-                                <button onClick={handleSaveProfile} className="px-5 py-2.5 text-sm font-bold text-white bg-[#7B2424] hover:bg-[#5A0000] rounded-xl transition-all duration-300 shadow-md">Save Changes</button>
+
+                            <div className="flex gap-3 justify-end pt-4 border-t border-sw-gray-50">
+                                <button 
+                                    type="button"
+                                    onClick={() => setIsEditing(false)} 
+                                    className="px-5 py-2.5 text-sm font-semibold text-sw-gray-600 hover:bg-sw-gray-100 rounded-xl transition-all duration-200 cursor-pointer"
+                                >
+                                    Cancel
+                                </button>
+                                <button 
+                                    type="button"
+                                    onClick={handleSaveProfile} 
+                                    className="px-5 py-2.5 text-sm font-bold text-white bg-[#7B2424] hover:bg-[#5A0000] rounded-xl transition-all duration-300 shadow-md cursor-pointer"
+                                >
+                                    Save Changes
+                                </button>
                             </div>
                         </div>
                     )}

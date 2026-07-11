@@ -395,7 +395,7 @@ export default function EnvironmentalAnalyticsPage() {
                                 {isClient && landCover.length > 0 && (
                                     <ResponsiveContainer width="100%" height="100%">
                                         <PieChart>
-                                            <Pie data={landCover} cx="50%" cy="50%" innerRadius={30} outerRadius={48} paddingAngle={3} dataKey="value">
+                                            <Pie data={landCover} cx="50%" cy="50%" innerRadius={30} outerRadius={48} paddingAngle={0} stroke="none" strokeWidth={0} dataKey="value">
                                                 {landCover.map((entry, i) => (
                                                     <Cell key={`cell-${i}`} fill={entry.color} />
                                                 ))}

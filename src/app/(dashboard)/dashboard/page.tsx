@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import useSWR from 'swr';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { MapPin, Bell, Leaf, Bird, AlertTriangle, TrendingUp, TrendingDown, Eye, Sliders, Layers, Radio, Activity, User as UserIcon } from 'lucide-react';
 import { ResponsiveContainer, ComposedChart, Area } from 'recharts';
 import HealthScoreRing from '@/components/ui/HealthScoreRing';
@@ -93,6 +93,15 @@ interface UnifiedObservation {
     count?: number;
     imageUrl?: string;
     confidence?: number;
+}
+
+interface NotificationItem {
+    id: string;
+    type: 'env' | 'alert' | 'ebird' | 'swampwatch';
+    title: string;
+    description: string;
+    date: string;
+    timestamp: number;
 }
 
 export default function DashboardPage() {
@@ -248,7 +257,6 @@ export default function DashboardPage() {
     // 2. Process local database sighting logs
     if (Array.isArray(dbLogs)) {
         dbLogs.forEach((log, idx) => {
-            const coords = getCoordsFromLogId(log.id);
             unifiedObs.push({
                 id: `swampwatch-${log.id}-${idx}`,
                 source: 'swampwatch',
@@ -280,70 +288,65 @@ export default function DashboardPage() {
         return data || [];
     }, { refreshInterval: 1800000 });
 
-    interface NotificationItem {
-        id: string;
-        type: 'env' | 'alert' | 'ebird' | 'swampwatch';
-        title: string;
-        description: string;
-        date: string;
-        timestamp: number;
-    }
+    const notifications = useMemo(() => {
+        const list: NotificationItem[] = [];
 
-    const notifications: NotificationItem[] = [];
-
-    // 1. Environmental Analytics
-    if (envData) {
-        notifications.push({
-            id: `env-${envData.image_date}`,
-            type: 'env',
-            title: 'Environmental Data Updated',
-            description: `Latest Sentinel-2 imagery processed. Water Index (NDWI) is ${envData.ndwi.toFixed(2)}, Vegetation Index (NDVI) is ${envData.ndvi.toFixed(2)}, Land Surface Temp is ${envData.lst.toFixed(1)}°C.`,
-            date: envData.image_date,
-            timestamp: new Date(envData.image_date).getTime()
-        });
-    }
-
-    // 2. Geospatial Map (Alert Zones)
-    if (Array.isArray(alertZones)) {
-        alertZones.forEach(alert => {
-            const desc = alertDescriptions[alert.alert_type as string] || `Active ${alert.alert_type || 'environmental'} alert detected in this zone.`;
-            notifications.push({
-                id: `alert-${alert.id}`,
-                type: 'alert',
-                title: `Geospatial Alert: ${alert.zone_name}`,
-                description: `${desc} Severity level is ${alert.severity}.`,
-                date: new Date().toISOString().split('T')[0], // alert zones are active now
-                timestamp: Date.now() // current active alert has highest priority
+        // 1. Environmental Analytics
+        if (envData) {
+            list.push({
+                id: `env-${envData.image_date}`,
+                type: 'env',
+                title: 'Environmental Data Updated',
+                description: `Latest Sentinel-2 imagery processed. Water Index (NDWI) is ${envData.ndwi.toFixed(2)}, Vegetation Index (NDVI) is ${envData.ndvi.toFixed(2)}, Land Surface Temp is ${envData.lst.toFixed(1)}°C.`,
+                date: envData.image_date,
+                timestamp: new Date(envData.image_date).getTime()
             });
-        });
-    }
+        }
 
-    // 3. AyupTrack - eBird logs
-    if (Array.isArray(recentBirds) && recentBirds.length > 0) {
-        const latestBird = recentBirds[0];
-        notifications.push({
-            id: `ebird-${latestBird.speciesCode}-${latestBird.obsDt}`,
-            type: 'ebird',
-            title: 'New eBird Observation',
-            description: `A ${latestBird.comName} (${latestBird.sciName}) was logged in the surrounding Candaba region.`,
-            date: latestBird.obsDt,
-            timestamp: new Date(latestBird.obsDt).getTime()
-        });
-    }
+        // 2. Geospatial Map (Alert Zones)
+        if (Array.isArray(alertZones)) {
+            alertZones.forEach(alert => {
+                const desc = alertDescriptions[alert.alert_type as string] || `Active ${alert.alert_type || 'environmental'} alert detected in this zone.`;
+                list.push({
+                    id: `alert-${alert.id}`,
+                    type: 'alert',
+                    title: `Geospatial Alert: ${alert.zone_name}`,
+                    description: `${desc} Severity level is ${alert.severity}.`,
+                    date: 'Active',
+                    timestamp: 9999999999999 // static future timestamp ensures active alerts sort at the top
+                });
+            });
+        }
 
-    // 4. AyupTrack - SwampWatch logs (user logged bird)
-    if (Array.isArray(dbLogs) && dbLogs.length > 0) {
-        const sortedDbLogs = [...dbLogs].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-        const latestDbLog = sortedDbLogs[0];
-        notifications.push({
-            id: `swampwatch-${latestDbLog.id}`,
-            type: 'swampwatch',
-            title: 'User Sighting Logged',
-            description: `${latestDbLog.user_name || 'A user'} logged a ${latestDbLog.common_name} (${latestDbLog.scientific_name}) in AyupTrack with ${Math.round(latestDbLog.confidence)}% confidence.`,
-            date: latestDbLog.created_at,
-            timestamp: new Date(latestDbLog.created_at).getTime()
-        });
-    }
+        // 3. AyupTrack - eBird logs
+        if (Array.isArray(recentBirds) && recentBirds.length > 0) {
+            const latestBird = recentBirds[0];
+            list.push({
+                id: `ebird-${latestBird.speciesCode}-${latestBird.obsDt}`,
+                type: 'ebird',
+                title: 'New eBird Observation',
+                description: `A ${latestBird.comName} (${latestBird.sciName}) was logged in the surrounding Candaba region.`,
+                date: latestBird.obsDt,
+                timestamp: new Date(latestBird.obsDt).getTime()
+            });
+        }
+
+        // 4. AyupTrack - SwampWatch logs (user logged bird)
+        if (Array.isArray(dbLogs) && dbLogs.length > 0) {
+            const sortedDbLogs = [...dbLogs].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+            const latestDbLog = sortedDbLogs[0];
+            list.push({
+                id: `swampwatch-${latestDbLog.id}`,
+                type: 'swampwatch',
+                title: 'User Sighting Logged',
+                description: `${latestDbLog.user_name || 'A user'} logged a ${latestDbLog.common_name} (${latestDbLog.scientific_name}) in AyupTrack with ${Math.round(latestDbLog.confidence)}% confidence.`,
+                date: latestDbLog.created_at,
+                timestamp: new Date(latestDbLog.created_at).getTime()
+            });
+        }
+
+        return list;
+    }, [envData, alertZones, recentBirds, dbLogs]);
 
     // Sort notifications by timestamp descending
     const sortedNotifications = [...notifications].sort((a, b) => b.timestamp - a.timestamp);

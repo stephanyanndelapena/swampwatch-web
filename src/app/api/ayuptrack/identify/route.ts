@@ -82,6 +82,11 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Server Error: Gemini API key missing' }, { status: 500 });
         }
 
+        // Retrieve user settings from their user_metadata
+        const userSettings = user?.user_metadata?.settings || {};
+        const preferredModel = userSettings.preferredModel || 'gemini-2.5-flash';
+        const enableCrop = userSettings.enableCrop !== false; // default to true
+
         // ── Stage 1: Bounding-Box Detection ──────────────────────────────────────
         // Ask Gemini to locate the primary bird subject and return normalised
         // coordinates on a 0–1000 scale before we run classification.
@@ -93,50 +98,54 @@ Return ONLY a JSON object with this exact structure:
 All four values must be integers between 0 and 1000 representing normalized coordinates (0 = top/left edge, 1000 = bottom/right edge).
 If no bird is clearly visible, return { "bbox": null }.`;
 
-        for (const detModel of detectionModels) {
-            try {
-                console.log(`[Detect] Attempting bounding-box detection with model: ${detModel}`);
-                const detectorModel = genAI.getGenerativeModel({ model: detModel });
-                const detResult = await detectorModel.generateContent([
-                    detectionPrompt,
-                    { inlineData: { data: buffer.toString('base64'), mimeType: fileType } }
-                ]);
-                const detText = detResult.response.text().trim();
-                const detJson = JSON.parse(detText.match(/\{[\s\S]*\}/)?.[0] ?? 'null');
+        if (enableCrop) {
+            for (const detModel of detectionModels) {
+                try {
+                    console.log(`[Detect] Attempting bounding-box detection with model: ${detModel}`);
+                    const detectorModel = genAI.getGenerativeModel({ model: detModel });
+                    const detResult = await detectorModel.generateContent([
+                        detectionPrompt,
+                        { inlineData: { data: buffer.toString('base64'), mimeType: fileType } }
+                    ]);
+                    const detText = detResult.response.text().trim();
+                    const detJson = JSON.parse(detText.match(/\{[\s\S]*\}/)?.[0] ?? 'null');
 
-                if (detJson?.bbox && Array.isArray(detJson.bbox) && detJson.bbox.length === 4) {
-                    const [y0n, x0n, y1n, x1n] = detJson.bbox as number[];
-                    console.log(`[Detect] Raw bbox (0–1000 scale): y0=${y0n} x0=${x0n} y1=${y1n} x1=${x1n}`);
+                    if (detJson?.bbox && Array.isArray(detJson.bbox) && detJson.bbox.length === 4) {
+                        const [y0n, x0n, y1n, x1n] = detJson.bbox as number[];
+                        console.log(`[Detect] Raw bbox (0–1000 scale): y0=${y0n} x0=${x0n} y1=${y1n} x1=${x1n}`);
 
-                    // ── Stage 2: Sharp Crop ───────────────────────────────────────────────
-                    const meta = await sharp(buffer).metadata();
-                    const imgW = meta.width ?? 1;
-                    const imgH = meta.height ?? 1;
+                        // ── Stage 2: Sharp Crop ───────────────────────────────────────────────
+                        const meta = await sharp(buffer).metadata();
+                        const imgW = meta.width ?? 1;
+                        const imgH = meta.height ?? 1;
 
-                    const left   = Math.max(0, Math.round(x0n / 1000 * imgW));
-                    const top    = Math.max(0, Math.round(y0n / 1000 * imgH));
-                    const right  = Math.min(imgW, Math.round(x1n / 1000 * imgW));
-                    const bottom = Math.min(imgH, Math.round(y1n / 1000 * imgH));
-                    const cropW  = right - left;
-                    const cropH  = bottom - top;
+                        const left   = Math.max(0, Math.round(x0n / 1000 * imgW));
+                        const top    = Math.max(0, Math.round(y0n / 1000 * imgH));
+                        const right  = Math.min(imgW, Math.round(x1n / 1000 * imgW));
+                        const bottom = Math.min(imgH, Math.round(y1n / 1000 * imgH));
+                        const cropW  = right - left;
+                        const cropH  = bottom - top;
 
-                    if (cropW > 10 && cropH > 10) {
-                        console.log(`[Crop] Cropping to left=${left} top=${top} width=${cropW} height=${cropH} (original: ${imgW}×${imgH})`);
-                        classifyBuffer = await sharp(buffer)
-                            .extract({ left, top, width: cropW, height: cropH })
-                            .toBuffer();
-                        console.log(`[Crop] Cropped buffer size: ${classifyBuffer.length} bytes`);
+                        if (cropW > 10 && cropH > 10) {
+                            console.log(`[Crop] Cropping to left=${left} top=${top} width=${cropW} height=${cropH} (original: ${imgW}×${imgH})`);
+                            classifyBuffer = await sharp(buffer)
+                                .extract({ left, top, width: cropW, height: cropH })
+                                .toBuffer();
+                            console.log(`[Crop] Cropped buffer size: ${classifyBuffer.length} bytes`);
+                        } else {
+                            console.warn(`[Crop] Crop region too small (${cropW}×${cropH}), falling back to full image.`);
+                        }
                     } else {
-                        console.warn(`[Crop] Crop region too small (${cropW}×${cropH}), falling back to full image.`);
+                        console.warn(`[Detect] No bbox returned — falling back to full image.`);
                     }
-                } else {
-                    console.warn(`[Detect] No bbox returned — falling back to full image.`);
+                    break; // Detection succeeded with this model
+                } catch (detErr) {
+                    const msg = detErr instanceof Error ? detErr.message : String(detErr);
+                    console.warn(`[Detect] Model ${detModel} failed:`, msg);
                 }
-                break; // Detection succeeded with this model
-            } catch (detErr) {
-                const msg = detErr instanceof Error ? detErr.message : String(detErr);
-                console.warn(`[Detect] Model ${detModel} failed:`, msg);
             }
+        } else {
+            console.log('[Crop] Cropping is disabled via user settings. Using original image directly.');
         }
 
         // ── Stage 3: Species Classification on Cropped Buffer ────────────────────
@@ -150,7 +159,13 @@ If no bird is clearly visible, return { "bbox": null }.`;
         }
         Do not include any other commentary or markdown backticks outside of the JSON payload. Ensure taxonomy matches eBird/Macaulay standards.`;
 
-        const modelsToTry = ['gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
+        const modelsToTry = [
+            preferredModel,
+            'gemini-3.5-flash',
+            'gemini-2.5-flash',
+            'gemini-2.0-flash',
+            'gemini-flash-latest'
+        ].filter((val, idx, self) => self.indexOf(val) === idx);
         let responseText = '';
         let success = false;
 
@@ -225,7 +240,23 @@ If no bird is clearly visible, return { "bbox": null }.`;
 
         // 4. Construct payload and fetch dynamic vocal audio playback path from xeno-canto v2 API
         const userName = user.user_metadata?.full_name || 'SwampWatch User';
-        const payload: any = {
+        
+        interface SightingPayload {
+            user_id: string;
+            user_name: string;
+            image_url: string;
+            common_name: string;
+            scientific_name: string;
+            confidence: number;
+            description: string;
+            status: string;
+            latitude: number | null;
+            longitude: number | null;
+            vocal_url: string | null;
+            audio_url: string | null;
+        }
+
+        const payload: SightingPayload = {
             user_id: user.id,
             user_name: userName,
             image_url: signedData.signedUrl,

@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, BarChart2, Map as MapIcon, Bird, Settings, LogOut } from 'lucide-react';
+import { LayoutDashboard, BarChart2, Map as MapIcon, Bird, Settings, LogOut, Sun, Moon } from 'lucide-react';
 import { createClient } from '@/app/lib/supabase/client';
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import logoImg from '@/assets/logo.png';
+import { saveUserSettings } from '@/app/lib/settings';
 
 const MENU_ITEMS = [
     { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
@@ -22,6 +23,48 @@ export default function Sidebar() {
     const [userEmail, setUserEmail] = useState<string>('');
     const [userRole, setUserRole] = useState<string | null>(null);
     const [showProfileMenu, setShowProfileMenu] = useState(false);
+    const [isDark, setIsDark] = useState(false);
+
+    useEffect(() => {
+        const updateDarkState = () => {
+            if (typeof window !== 'undefined') {
+                const dark = document.documentElement.classList.contains('dark');
+                setIsDark(dark);
+            }
+        };
+        updateDarkState();
+
+        if (typeof window !== 'undefined') {
+            window.addEventListener('swampwatch_settings_changed', updateDarkState);
+            window.addEventListener('storage', updateDarkState);
+        }
+
+        return () => {
+            if (typeof window !== 'undefined') {
+                window.removeEventListener('swampwatch_settings_changed', updateDarkState);
+                window.removeEventListener('storage', updateDarkState);
+            }
+        };
+    }, []);
+
+    const toggleTheme = async () => {
+        const newDark = !isDark;
+        setIsDark(newDark);
+        
+        if (typeof window !== 'undefined') {
+            if (newDark) {
+                document.documentElement.classList.add('dark');
+            } else {
+                document.documentElement.classList.remove('dark');
+            }
+        }
+
+        try {
+            await saveUserSettings({ theme: newDark ? 'dark' : 'light' });
+        } catch (e) {
+            console.error('Error saving theme preference', e);
+        }
+    };
 
     useEffect(() => {
         const fetchUser = async () => {
@@ -58,8 +101,8 @@ export default function Sidebar() {
 
     return (
         <aside className="w-64 h-screen bg-white border-r border-sw-gray-200 flex flex-col fixed left-0 top-0">
-            <div className="p-6 border-b border-sw-gray-100 flex items-center gap-4">
-                <div className="w-14 h-16 flex-shrink-0">
+            <div className="px-6 py-4 border-b border-sw-gray-100 flex items-center gap-4">
+                <div className="w-16 h-20 flex-shrink-0">
                     <Image
                         src={logoImg}
                         alt="SwampWatch Logo"
@@ -68,7 +111,7 @@ export default function Sidebar() {
                     />
                 </div>
                 <div className="flex flex-col justify-center">
-                    <h1 className="font-extrabold text-[#7B0000] leading-none text-1xl tracking-tight">SwampWatch</h1>
+                    <h1 className="font-extrabold text-[#7B0000] dark:text-[#ffffff] leading-none text-1xl tracking-tight">SwampWatch</h1>
                     <p className="text-[10px] font-bold text-sw-gray-500 tracking-[0.16em] mt-1.5 uppercase leading-none">CANDABA SWAMP</p>
                 </div>
             </div>
@@ -94,7 +137,20 @@ export default function Sidebar() {
             </nav>
 
             {/* Footer / User Profile */}
-            <div className="p-4 border-t border-sw-gray-100 relative">
+            <div className="p-4 border-t border-sw-gray-100 space-y-3 relative">
+                {/* Night Mode Switcher Button */}
+                <button
+                    onClick={toggleTheme}
+                    className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-sw-gray-150 bg-sw-gray-50/50 hover:bg-sw-gray-50 dark:border-sw-gray-200/10 dark:bg-sw-gray-100/10 dark:hover:bg-sw-gray-100/20 transition-all duration-200 text-left text-xs font-bold text-sw-gray-700 dark:text-sw-gray-300 cursor-pointer"
+                >
+                    <div className="flex items-center gap-2.5">
+                        {isDark ? <Sun className="w-4 h-4 text-sw-accent" /> : <Moon className="w-4 h-4 text-sw-primary" />}
+                        <span>Night Mode</span>
+                    </div>
+                    <div className={`w-8 h-4.5 rounded-full p-0.5 transition-colors duration-200 ${isDark ? 'bg-sw-success' : 'bg-sw-gray-200'}`}>
+                        <div className={`w-3.5 h-3.5 rounded-full bg-white transition-transform duration-200 transform ${isDark ? 'translate-x-3.5' : 'translate-x-0'}`} />
+                    </div>
+                </button>
                 {showProfileMenu && (
                     <div className="absolute bottom-full left-4 mb-2 w-56 bg-white rounded-xl shadow-lg border border-sw-gray-100 overflow-hidden z-50">
                         <div className="p-2">

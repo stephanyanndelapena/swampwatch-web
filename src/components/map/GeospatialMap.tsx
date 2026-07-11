@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { MapContainer, TileLayer, Polygon, Marker, Popup, Circle, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
@@ -77,19 +77,22 @@ const CANDABA_POLYGON: [number, number][] = [
 
 function AutoFitBounds({ pins }: { pins: UnifiedPin[] }) {
     const map = useMap();
-    const [hasFit, setHasFit] = useState(false);
+    const hasFitRef = useRef(false);
+    const prevPinsLengthRef = useRef(pins.length);
 
     useEffect(() => {
-        if (pins && pins.length > 0 && !hasFit) {
+        // Reset fits if pins length changes
+        if (pins.length !== prevPinsLengthRef.current) {
+            hasFitRef.current = false;
+            prevPinsLengthRef.current = pins.length;
+        }
+
+        if (pins && pins.length > 0 && !hasFitRef.current) {
             const bounds = L.latLngBounds(pins.map(p => [p.lat, p.lng]));
             map.fitBounds(bounds, { padding: [50, 50], maxZoom: 13 });
-            setHasFit(true);
+            hasFitRef.current = true;
         }
-    }, [pins, map, hasFit]);
-
-    useEffect(() => {
-        setHasFit(false);
-    }, [pins.length]);
+    }, [pins, map]);
 
     return null;
 }

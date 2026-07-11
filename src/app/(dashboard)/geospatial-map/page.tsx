@@ -12,6 +12,7 @@ import { User } from '@supabase/supabase-js';
 import SkeletonLoader from '@/components/ui/SkeletonLoader';
 import { showToast } from '@/components/ui/Toast';
 import { UnifiedPin } from '@/components/map/GeospatialMap';
+import { getMergedSettings } from '@/app/lib/settings';
 
 // Dynamically import GeospatialMap with no SSR to prevent Leaflet window errors
 const GeospatialMap = dynamic(() => import('@/components/map/GeospatialMap'), {
@@ -88,7 +89,7 @@ export default function GeospatialMapPage() {
     const [alertThreshold, setAlertThreshold] = useState<number>(5); // ebird counts
     const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
 
-    // Load User and Profile Role & Session Token
+    // Load User and Profile Role & Session Token & Custom Defaults
     useEffect(() => {
         const fetchUserAndRole = async () => {
             try {
@@ -108,8 +109,19 @@ export default function GeospatialMapPage() {
                         setToken(session.access_token);
                     }
                 }
+
+                // Load and apply map preference defaults from settings
+                const userSettings = await getMergedSettings();
+                setRasterLayer(userSettings.defaultRasterLayer);
+                setLayerOpacity(userSettings.defaultLayerOpacity);
+                setShowPins(userSettings.showPins);
+                setShowThreatZones(userSettings.showThreatZones);
+                setShowBoundary(userSettings.showBoundary);
+                setShowHeatmap(userSettings.showHeatmap);
+                setRadius(userSettings.defaultRadius);
+                setAlertThreshold(userSettings.defaultAlertThreshold);
             } catch (err) {
-                console.error('Error fetching user profile:', err);
+                console.error('Error fetching user profile or settings:', err);
             } finally {
                 setLoadingUser(false);
             }
@@ -202,7 +214,7 @@ export default function GeospatialMapPage() {
             {/* Header Area */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-sw-gray-150 pb-5">
                 <div>
-                    <h1 className="text-3xl font-extrabold text-[#7B0000] tracking-tight flex items-center gap-2">
+                    <h1 className="text-3xl font-extrabold text-sw-gray-900 tracking-tight flex items-center gap-2">
                         <MapPin className="text-sw-primary w-8 h-8 shrink-0" />
                         Interactive Geospatial Map
                     </h1>

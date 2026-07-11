@@ -16,6 +16,8 @@ export const metadata: Metadata = {
         "SwampWatch: Intelligent Ecosystem Monitoring and Image-Based Bird Tracking System for Candaba Swamp, Pampanga, Philippines.",
 };
 
+import ThemeSyncer from "@/components/layout/ThemeSyncer";
+
 export default function RootLayout({
     children,
 }: Readonly<{
@@ -23,7 +25,27 @@ export default function RootLayout({
 }>) {
     return (
         <html lang="en" className={`${inter.variable} h-full antialiased`}>
-            <body className="min-h-full flex flex-col font-sans">{children}</body>
+            <head>
+                <script dangerouslySetInnerHTML={{ __html: `
+                    (function() {
+                        try {
+                            var local = localStorage.getItem('swampwatch_settings');
+                            if (local) {
+                                var settings = JSON.parse(local);
+                                if (settings.theme === 'dark') {
+                                    document.documentElement.classList.add('dark');
+                                } else {
+                                    document.documentElement.classList.remove('dark');
+                                }
+                            }
+                        } catch (e) {}
+                    })();
+                `}} />
+            </head>
+            <body className="min-h-full flex flex-col font-sans">
+                <ThemeSyncer />
+                {children}
+            </body>
         </html>
     );
 }
