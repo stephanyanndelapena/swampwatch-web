@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, BarChart2, Map as MapIcon, Bird, Settings, LogOut, Sun, Moon } from 'lucide-react';
+import { LayoutDashboard, BarChart2, Map as MapIcon, Bird, Settings, LogOut, Sun, Moon, Activity } from 'lucide-react';
 import { createClient } from '@/app/lib/supabase/client';
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
@@ -91,7 +91,29 @@ export default function Sidebar() {
         fetchUser();
     }, []);
 
+    const [quota, setQuota] = useState<{ used: number; limit: number; remaining: number } | null>(null);
 
+    useEffect(() => {
+        const fetchQuota = async () => {
+            try {
+                const res = await fetch('/api/ayuptrack/quota');
+                const data = await res.json();
+                if (data.success) {
+                    setQuota({
+                        used: data.used,
+                        limit: data.limit,
+                        remaining: data.remaining
+                    });
+                }
+            } catch (e) {
+                console.error('Error fetching quota', e);
+            }
+        };
+
+        fetchQuota();
+        const interval = setInterval(fetchQuota, 8000); // refresh every 8s
+        return () => clearInterval(interval);
+    }, [pathname]);
 
     const handleLogout = async () => {
         const supabase = createClient();
@@ -135,6 +157,29 @@ export default function Sidebar() {
                     );
                 })}
             </nav>
+
+            {/* Quota Panel */}
+            {quota && (
+                <div className="mx-4 my-2 p-3.5 bg-sw-gray-50/50 dark:bg-sw-gray-100/10 border border-sw-gray-150 dark:border-sw-gray-200/10 rounded-xl space-y-2">
+                    <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider text-sw-gray-500">
+                        <span className="flex items-center gap-1.5">
+                            <Activity className="w-3.5 h-3.5 text-sw-primary animate-pulse" />
+                            AI API Quota
+                        </span>
+                        <span className="text-sw-gray-700 dark:text-sw-gray-300">{quota.used} / {quota.limit}</span>
+                    </div>
+                    <div className="w-full bg-sw-gray-200 dark:bg-sw-gray-700 h-1.5 rounded-full overflow-hidden">
+                        <div 
+                            className="bg-sw-primary h-full transition-all duration-500" 
+                            style={{ width: `${Math.min(100, (quota.used / quota.limit) * 100)}%` }}
+                        />
+                    </div>
+                    <div className="flex justify-between items-center text-[9px] font-bold text-sw-gray-400">
+                        <span>Daily Free Tier Limit</span>
+                        <span className="text-sw-primary">{Math.max(0, quota.limit - quota.used)} left</span>
+                    </div>
+                </div>
+            )}
 
             {/* Footer / User Profile */}
             <div className="p-4 border-t border-sw-gray-100 space-y-3 relative">

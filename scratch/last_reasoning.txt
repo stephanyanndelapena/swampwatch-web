@@ -1,0 +1,20 @@
+### Analysis of Bird Species Identification
+
+**1. Visual Characteristics (Primary)**
+*   **Body Shape and Posture:** The bird displays a compact, upright, and somewhat chunky posture typical of small passerines. It appears to have a rounded head and a stout, conical beak, which is characteristic of the seed-eating finch/sparrow family.
+*   **Coloration:** The plumage is primarily a muted brown or grayish-brown, typical of birds that require camouflage in urban or semi-rural scrub environments. There is a visible contrast between the head/throat and the wing/body area.
+*   **Markings:** Despite the significant motion blur and resolution limitations, the overall silhouette—particularly the tail length relative to the body and the specific head shape—aligns closely with the **Eurasian Tree Sparrow** (*Passer montanus*). The dark patch on the side of the head (a common feature for this species) is faintly suggested in the shading.
+
+**2. Habitat & Environment Check**
+*   The bird is perched in what appears to be a man-made or modified environment (likely a fence or residential structure). This context is highly consistent with the behavior of the Eurasian Tree Sparrow, which is arguably the most common synanthropic (human-associated) bird species throughout the Philippines, including agricultural zones like Candaba.
+
+**3. Amateur Photo Adaptation**
+*   The image is significantly blurred due to low resolution and motion. The fine details (such as the distinct white collar or the black "bib" of the Eurasian Tree Sparrow) are obscured. However, the general structure (short neck, conical bill, tail length) is consistent with this species. No other species on the provided list of 218 birds matches the combination of silhouette and commonality in residential areas as well as *Passer montanus*.
+
+**4. Geographical Context & Reference**
+*   The location (Candaba Swamp region) is well within the range of the Eurasian Tree Sparrow (*Passer montanus*). It is included in the provided candidate list. Given its high population density in the Philippines and its propensity to perch on fences and wires in rural settings, it is the most logical identification.
+
+**5. Final Conclusion**
+*   While the poor image quality necessitates a degree of caution, the silhouette and behavioral context strongly indicate an **Eurasian Tree Sparrow** (*Passer montanus*). I have high confidence in this identification based on the species' ubiquitous nature in such settings and its characteristic profile.
+
+Confidence Score: 85

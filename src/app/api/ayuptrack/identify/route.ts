@@ -7,6 +7,58 @@ import candabaBirds from './candaba_birds.json';
 const apiKey = process.env.GEMINI_API_KEY || '';
 const genAI = new GoogleGenerativeAI(apiKey);
 
+async function generateContentWithFailover(
+    genAI: any, 
+    prompt: string, 
+    imagePart: any, 
+    mimeTypeJson: boolean = false
+) {
+    const modelsChain = [
+        'gemini-3.5-flash',
+        'gemini-3.1-flash-lite',
+        'gemini-2.5-flash',
+        'gemini-2.0-flash',
+        'gemini-flash-latest'
+    ];
+
+    let lastError: any = null;
+
+    for (const modelName of modelsChain) {
+        try {
+            console.log(`[Failover] Trying model: ${modelName} (${mimeTypeJson ? 'JSON' : 'Text'})`);
+            
+            const config: any = {};
+            if (mimeTypeJson) {
+                if (modelName.includes('2.5') || modelName.includes('3.')) {
+                    config.generationConfig = { responseMimeType: 'application/json' };
+                }
+            }
+
+            const model = genAI.getGenerativeModel({ 
+                model: modelName,
+                ...config
+            });
+            
+            const contents = imagePart 
+                ? [prompt, imagePart]
+                : [prompt];
+
+            const result = await model.generateContent(contents);
+            const responseText = result.response.text();
+            
+            if (responseText) {
+                console.log(`[Failover] Success with model: ${modelName}`);
+                return { responseText, modelName };
+            }
+        } catch (err: any) {
+            console.warn(`[Failover] Model ${modelName} failed:`, err.message || err);
+            lastError = err;
+        }
+    }
+
+    throw lastError || new Error('All models in failover chain failed');
+}
+
 export async function POST(request: NextRequest) {
     const authHeader = request.headers.get('authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -87,11 +139,11 @@ export async function POST(request: NextRequest) {
 
             const payload = JSON.parse(logDataStr);
             payload.image_url = signedData.signedUrl;
-            
+
             if (action === 'flag_existing') {
                 payload.status = 'rejected';
             }
-            
+
             // Remove the temporary scan-only properties
             delete payload.id;
             delete payload.created_at;
@@ -148,13 +200,12 @@ export async function POST(request: NextRequest) {
         }
 
         // Pass high-resolution JPEG/PNG directly without downscaling
-        const enableCrop = false; // Forcefully disabled to prevent aggressive cropping and preserve context
+        const enableCrop = true; // Enabled to crop out background noise and focus on the bird for amateur uploads
 
         // ── Stage 1: Bounding-Box Detection ──────────────────────────────────────
         // Ask Gemini to locate the primary bird subject and return normalised
         // coordinates on a 0–1000 scale before we run classification.
         let classifyBuffer: Buffer = buffer; // default: full image
-        const detectionModels = ['gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
         const detectionPrompt = `Locate the primary bird subject in this image.
 Return ONLY a JSON object with this exact structure:
 { "bbox": [y0, x0, y1, x1] }
@@ -162,139 +213,208 @@ All four values must be integers between 0 and 1000 representing normalized coor
 If no bird is clearly visible, return { "bbox": null }.`;
 
         if (enableCrop) {
-            for (const detModel of detectionModels) {
-                try {
-                    console.log(`[Detect] Attempting bounding-box detection with model: ${detModel}`);
-                    const detectorModel = genAI.getGenerativeModel({ model: detModel });
-                    const detResult = await detectorModel.generateContent([
-                        detectionPrompt,
-                        { inlineData: { data: buffer.toString('base64'), mimeType: fileType } }
-                    ]);
-                    const detText = detResult.response.text().trim();
-                    const detJson = JSON.parse(detText.match(/\{[\s\S]*\}/)?.[0] ?? 'null');
-
-                    if (detJson?.bbox && Array.isArray(detJson.bbox) && detJson.bbox.length === 4) {
-                        const [y0n, x0n, y1n, x1n] = detJson.bbox as number[];
-                        console.log(`[Detect] Raw bbox (0–1000 scale): y0=${y0n} x0=${x0n} y1=${y1n} x1=${x1n}`);
-
-                        // ── Stage 2: Sharp Crop ───────────────────────────────────────────────
-                        const meta = await sharp(buffer).metadata();
-                        const imgW = meta.width ?? 1;
-                        const imgH = meta.height ?? 1;
-
-                        const rawLeft   = Math.max(0, Math.round(x0n / 1000 * imgW));
-                        const rawTop    = Math.max(0, Math.round(y0n / 1000 * imgH));
-                        const rawRight  = Math.min(imgW, Math.round(x1n / 1000 * imgW));
-                        const rawBottom = Math.min(imgH, Math.round(y1n / 1000 * imgH));
-                        const rawCropW  = rawRight - rawLeft;
-                        const rawCropH  = rawBottom - rawTop;
-
-                        // Add a 20% margin around the bounding box so context/habitat is visible and bird isn't cut off
-                        const marginW = Math.round(rawCropW * 0.2);
-                        const marginH = Math.round(rawCropH * 0.2);
-
-                        const left = Math.max(0, rawLeft - marginW);
-                        const top = Math.max(0, rawTop - marginH);
-                        const right = Math.min(imgW, rawRight + marginW);
-                        const bottom = Math.min(imgH, rawBottom + marginH);
-                        const cropW = right - left;
-                        const cropH = bottom - top;
-
-                        if (cropW > 10 && cropH > 10) {
-                            console.log(`[Crop] Cropping to left=${left} top=${top} width=${cropW} height=${cropH} (original: ${imgW}×${imgH})`);
-                            classifyBuffer = await sharp(buffer)
-                                .extract({ left, top, width: cropW, height: cropH })
-                                .toBuffer();
-                            console.log(`[Crop] Cropped buffer size: ${classifyBuffer.length} bytes`);
-                        } else {
-                            console.warn(`[Crop] Crop region too small (${cropW}×${cropH}), falling back to full image.`);
-                        }
-                    } else {
-                        console.warn(`[Detect] No bbox returned — falling back to full image.`);
+            try {
+                const imagePart = {
+                    inlineData: {
+                        data: buffer.toString('base64'),
+                        mimeType: fileType
                     }
-                    break; // Detection succeeded with this model
-                } catch (detErr) {
-                    const msg = detErr instanceof Error ? detErr.message : String(detErr);
-                    console.warn(`[Detect] Model ${detModel} failed:`, msg);
+                };
+
+                console.log(`[Detect] Running bounding-box detection with failover pipeline`);
+                const result = await generateContentWithFailover(genAI, detectionPrompt, imagePart, true);
+                const detText = result.responseText.trim();
+                
+                // Parse the normalized coordinates
+                let detJson;
+                try {
+                    const firstBrace = detText.indexOf('{');
+                    if (firstBrace !== -1) {
+                        let braceCount = 0;
+                        for (let i = firstBrace; i < detText.length; i++) {
+                            if (detText[i] === '{') braceCount++;
+                            else if (detText[i] === '}') {
+                                braceCount--;
+                                if (braceCount === 0) {
+                                    detJson = JSON.parse(detText.substring(firstBrace, i + 1));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                } catch (e) {}
+
+                if (detJson?.bbox && Array.isArray(detJson.bbox) && detJson.bbox.length === 4) {
+                    const [y0n, x0n, y1n, x1n] = detJson.bbox as number[];
+                    console.log(`[Detect] Raw bbox (0–1000 scale): y0=${y0n} x0=${x0n} y1=${y1n} x1=${x1n}`);
+
+                    // ── Stage 2: Sharp Crop ───────────────────────────────────────────────
+                    const meta = await sharp(buffer).metadata();
+                    const imgW = meta.width ?? 1;
+                    const imgH = meta.height ?? 1;
+
+                    const rawLeft = Math.max(0, Math.round(x0n / 1000 * imgW));
+                    const rawTop = Math.max(0, Math.round(y0n / 1000 * imgH));
+                    const rawRight = Math.min(imgW, Math.round(x1n / 1000 * imgW));
+                    const rawBottom = Math.min(imgH, Math.round(y1n / 1000 * imgH));
+                    const rawCropW = rawRight - rawLeft;
+                    const rawCropH = rawBottom - rawTop;
+
+                    // Add a 20% margin around the bounding box so context/habitat is visible and bird isn't cut off
+                    const marginW = Math.round(rawCropW * 0.2);
+                    const marginH = Math.round(rawCropH * 0.2);
+
+                    const left = Math.max(0, rawLeft - marginW);
+                    const top = Math.max(0, rawTop - marginH);
+                    const right = Math.min(imgW, rawRight + marginW);
+                    const bottom = Math.min(imgH, rawBottom + marginH);
+                    const cropW = right - left;
+                    const cropH = bottom - top;
+
+                    if (cropW > 10 && cropH > 10) {
+                        console.log(`[Crop] Cropping to left=${left} top=${top} width=${cropW} height=${cropH} (original: ${imgW}×${imgH})`);
+                        classifyBuffer = await sharp(buffer)
+                            .extract({ left, top, width: cropW, height: cropH })
+                            .toBuffer();
+                        console.log(`[Crop] Cropped buffer size: ${classifyBuffer.length} bytes`);
+                    } else {
+                        console.warn(`[Crop] Crop region too small (${cropW}×${cropH}), falling back to full image.`);
+                    }
+                } else {
+                    console.warn(`[Detect] No bbox returned — falling back to full image.`);
                 }
+            } catch (detErr) {
+                const msg = detErr instanceof Error ? detErr.message : String(detErr);
+                console.warn(`[Detect] Bounding box detection failed:`, msg);
             }
         } else {
             console.log('[Crop] Cropping is disabled via user settings. Using original image directly.');
         }
 
         // ── Stage 3A: Reasoning Call (Markdown) ────────────────────
-        const localCandidatesList = candabaBirds.map(bird => `- ${bird}`).join('\\n');
-        
+        const localCandidatesList = candabaBirds.map(bird => `- ${bird}`).join('\n');
+
         const reasoningPrompt = `Identify the bird species in this image with high taxonomical accuracy.
-        1. Use your tools to cross-reference visual features (plumage, beak shape, habitat context).
-        2. STRICT GEOGRAPHICAL CONSTRAINT: The photo was taken in Candaba Swamp, Philippines. You MUST prioritize matching the bird against the following 218 historically verified local candidates:
-        
-        ${localCandidatesList}
-        
-        3. Only suggest a species outside of this local candidate list if the visual evidence overwhelmingly contradicts ALL candidates on the list (e.g. it is a clear vagrant or new discovery).
-        4. Be highly critical. If you are not completely sure, provide the most likely family or genus rather than guessing an incorrect species.
-        
+
+        1. VISUAL CHARACTERISTICS (PRIMARY):
+           Analyze the bird's physical features: beak shape, plumage patterns, facial markings, size, and coloring. This is your primary source of truth.
+
+        2. HABITAT & ENVIRONMENT CHECK:
+           Look at the surrounding context. If the bird is perched on a wire, fence, roof, or wall, it is in a residential or agricultural boundary zone. Do not force-classify it as a deep-wetland species if it is clearly in a human-modified environment.
+
+        3. AMATEUR PHOTO ADAPTATION (IMPORTANT):
+           This image may be an amateur user-uploaded photo from the field with suboptimal lighting, shadows, camera blur, or far distance. 
+           * Focus intently on key physical markings (such as leg color, bill shape, throat patterns, or wing bands).
+           * Do not get distracted by background noise (mud, reeds, water glare).
+
+        4. GEOGRAPHICAL CONTEXT & REFERENCE:
+           The observation is located in or near the Candaba Swamp region, Philippines. Use the following list of 218 historically verified local candidates as a strong reference:
+           
+           ${localCandidatesList}
+           
+           * If your visual identification matches a species on this list (including common residential birds like the Eurasian Tree Sparrow), select that species.
+           * If the visual features clearly point to a bird that is not on this list (or if the list is missing a very common local urban bird), trust the visual evidence and output the correct species.
+
+        5. BE CRITICAL & ESTIMATE CONFIDENCE:
+           * If you are not completely sure due to blur, far distance, darkness, or missing key visual indicators, state your doubts clearly.
+           * Assign a realistic confidence level: below 75% if you have doubts, or below 50% if it is highly ambiguous.
+           * At the very end of your analysis, write a line exactly in this format:
+             Confidence Score: [number between 0 and 100]
+
         Output a detailed markdown analysis of your reasoning and final conclusion. Do not format as JSON.`;
+
 
         let reasoningText = '';
         let success = false;
 
         try {
-            console.log(`[Classify] Attempting reasoning step with model: gemini-2.5-pro`);
-            const reasoningModel = genAI.getGenerativeModel({
-                model: 'gemini-2.5-pro',
-                // @ts-ignore - SDK supports googleSearch at runtime but missing in Tool interface
-                tools: [{ googleSearch: {} }]
-            });
-
-            const result = await reasoningModel.generateContent([
-                reasoningPrompt,
-                {
-                    inlineData: {
-                        data: classifyBuffer.toString('base64'),
-                        mimeType: fileType
-                    }
+            // Increment the Gemini usage counter
+            try {
+                const fs = require('fs');
+                const path = require('path');
+                const usageFilePath = path.join(process.cwd(), 'scratch', 'gemini_usage.json');
+                const todayStr = new Date().toISOString().split('T')[0];
+                let count = 1;
+                
+                if (fs.existsSync(usageFilePath)) {
+                    try {
+                        const data = JSON.parse(fs.readFileSync(usageFilePath, 'utf8'));
+                        if (data.date === todayStr) {
+                            count = (data.count || 0) + 1;
+                        }
+                    } catch (e) {}
                 }
-            ]);
+                
+                fs.writeFileSync(usageFilePath, JSON.stringify({ date: todayStr, count }, null, 2));
+            } catch (err) {
+                console.error('[Classify] Failed to increment usage counter:', err);
+            }
 
-            reasoningText = result.response.text();
+            const imagePart = {
+                inlineData: {
+                    data: classifyBuffer.toString('base64'),
+                    mimeType: fileType
+                }
+            };
+
+            const result = await generateContentWithFailover(genAI, reasoningPrompt, imagePart, false);
+            reasoningText = result.responseText;
+            
             if (reasoningText) {
                 success = true;
+                try {
+                    const fs = require('fs');
+                    fs.writeFileSync('scratch/last_reasoning.txt', reasoningText);
+                    fs.writeFileSync('scratch/last_uploaded.jpg', classifyBuffer);
+                } catch (fsErr) {
+                    console.error('[Classify] Failed to write logs to scratch:', fsErr);
+                }
             }
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : 'Unknown error';
-            console.warn(`[Classify] Reasoning model failed or rate limited:`, msg);
+            console.warn(`[Classify] Reasoning failover pipeline failed:`, msg);
+            try {
+                const fs = require('fs');
+                fs.writeFileSync('scratch/api_error.txt', `Reasoning error: ${msg}\nDate: ${new Date().toISOString()}`);
+            } catch (fsErr) {}
         }
 
         let responseText = '';
         if (success) {
             try {
                 // ── Stage 3B: Formatting Call (JSON) ────────────────────
-                console.log(`[Classify] Formatting reasoning into JSON with gemini-2.5-flash`);
+                console.log(`[Classify] Formatting reasoning into JSON with failover pipeline`);
                 const formatPrompt = `Convert the following bird identification analysis into this exact JSON structure:
                 {
-                    "isBird": true, // boolean indicating if the primary subject is a bird. If false, set other fields to null or empty.
+                    "isBird": true,
                     "commonName": "Common name of the bird species",
                     "scientificName": "Scientific name of the bird species",
-                    "confidence": 92.5, // numeric classification confidence score between 0 and 100 (extract or estimate from reasoning)
+                    "confidence": 0.0,
                     "description": "A brief behavioral and ecological summary of this bird species in 2-3 sentences based on the analysis."
                 }
                 
                 Analysis to format:
                 ${reasoningText}
                 
+                Extract the numeric value from the "Confidence Score: [number]" line at the end of the analysis, and replace the 0.0 placeholder in the JSON object with this value.
+                
                 Return ONLY the JSON object. Do not include any other commentary or markdown backticks outside of the JSON payload.`;
 
-                const formatModel = genAI.getGenerativeModel({
-                    model: 'gemini-2.5-flash',
-                    generationConfig: { responseMimeType: 'application/json' }
-                });
-
-                const formatResult = await formatModel.generateContent(formatPrompt);
-                responseText = formatResult.response.text();
+                const result = await generateContentWithFailover(genAI, formatPrompt, null, true);
+                responseText = result.responseText;
+                try {
+                    const fs = require('fs');
+                    fs.writeFileSync('scratch/last_response.json', responseText);
+                } catch (fsErr) {
+                    console.error('[Classify] Failed to write response to scratch:', fsErr);
+                }
             } catch (err: unknown) {
                 const msg = err instanceof Error ? err.message : 'Unknown error';
-                console.warn(`[Classify] Formatting model failed:`, msg);
+                console.warn(`[Classify] Formatting failover pipeline failed:`, msg);
+                try {
+                    const fs = require('fs');
+                    fs.writeFileSync('scratch/api_error.txt', `Formatting error: ${msg}\nDate: ${new Date().toISOString()}`);
+                } catch (fsErr) {}
                 success = false;
             }
         }
@@ -303,11 +423,37 @@ If no bird is clearly visible, return { "bbox": null }.`;
         if (success) {
             try {
                 let cleanedText = responseText.trim();
-                const jsonMatch = cleanedText.match(/\{[\s\S]*\}/);
-                if (jsonMatch) {
-                    cleanedText = jsonMatch[0];
+                let parsed = false;
+
+                // 1. Try balancing braces to extract the first complete JSON object (handles duplicate braces / trailing backticks)
+                const firstBrace = cleanedText.indexOf('{');
+                if (firstBrace !== -1) {
+                    let braceCount = 0;
+                    for (let i = firstBrace; i < cleanedText.length; i++) {
+                        if (cleanedText[i] === '{') braceCount++;
+                        else if (cleanedText[i] === '}') {
+                            braceCount--;
+                            if (braceCount === 0) {
+                                analysis = JSON.parse(cleanedText.substring(firstBrace, i + 1));
+                                parsed = true;
+                                break;
+                            }
+                        }
+                    }
                 }
-                analysis = JSON.parse(cleanedText);
+
+                // 2. Fallback: Try regular regex match or auto-close brace if truncated
+                if (!parsed) {
+                    if (cleanedText.startsWith('{') && !cleanedText.endsWith('}')) {
+                        cleanedText += '}';
+                    }
+                    const jsonMatch = cleanedText.match(/\{[\s\S]*\}/);
+                    if (jsonMatch) {
+                        analysis = JSON.parse(jsonMatch[0]);
+                    } else {
+                        throw new Error('No JSON braces found');
+                    }
+                }
             } catch (jsonErr) {
                 console.warn('JSON parsing failed on model response. Using fallback heuristics:', jsonErr);
                 success = false;
@@ -343,16 +489,23 @@ If no bird is clearly visible, return { "bbox": null }.`;
         }
 
         if (analysis && analysis.isBird === false) {
-            return NextResponse.json({
-                success: false,
-                isBird: false,
-                message: analysis.description || 'No bird species was detected in the provided image. Please upload a clear photo of a bird.'
-            });
+            if (analysis.commonName && analysis.scientificName) {
+                // If the AI is so uncertain it sets isBird: false but still guesses a species,
+                // we recover it as an uncertain sighting (e.g. 45% confidence) rather than rejecting it.
+                analysis.isBird = true;
+                analysis.confidence = Math.min(Number(analysis.confidence) || 45.0, 49.0);
+            } else {
+                return NextResponse.json({
+                    success: false,
+                    isBird: false,
+                    message: analysis.description || 'No bird species was detected in the provided image. Please upload a clear photo of a bird.'
+                });
+            }
         }
 
         // 4. Construct payload and fetch dynamic vocal audio playback path from xeno-canto v2 API
         const userName = user.user_metadata?.full_name || 'SwampWatch User';
-        
+
         interface SightingPayload {
             user_id: string;
             user_name: string;
@@ -368,6 +521,26 @@ If no bird is clearly visible, return { "bbox": null }.`;
             audio_url: string | null;
         }
 
+        // Check if the identified bird is on the Candaba Swamp checklist (candabaBirds)
+        const isLocalSpecies = candabaBirds.some(bird => {
+            const lowerBird = bird.toLowerCase();
+            const matchesScientific = analysis.scientificName && lowerBird.includes(analysis.scientificName.toLowerCase());
+            const matchesCommon = analysis.commonName && lowerBird.includes(analysis.commonName.toLowerCase());
+            return matchesScientific || matchesCommon;
+        });
+
+        const confidenceScore = Number(analysis.confidence) || 0;
+        const isLowConfidence = confidenceScore < 75.0;
+
+        const sightingStatus = (isLocalSpecies && !isLowConfidence) ? 'accepted' : 'pending';
+        let sightingDescription = analysis.description;
+        
+        if (isLowConfidence) {
+            sightingDescription = `[NOTE: Low Confidence Sighting (${confidenceScore}% match). The AI is not completely sure of this identification. Sighting has been flagged for admin verification.] ${sightingDescription}`;
+        } else if (!isLocalSpecies) {
+            sightingDescription = `[NOTE: This species is not on the historical Candaba Swamp checklist and has been flagged for verification.] ${sightingDescription}`;
+        }
+
         const payload: SightingPayload = {
             user_id: user.id,
             user_name: userName,
@@ -375,8 +548,8 @@ If no bird is clearly visible, return { "bbox": null }.`;
             common_name: analysis.commonName,
             scientific_name: analysis.scientificName,
             confidence: Number(analysis.confidence) || 0,
-            description: analysis.description,
-            status: 'accepted',
+            description: sightingDescription,
+            status: sightingStatus,
             latitude: latitude,
             longitude: longitude,
             vocal_url: null,
@@ -431,7 +604,7 @@ If no bird is clearly visible, return { "bbox": null }.`;
 
 
 
- 
+
         if (logToDatabase) {
             // 5. Insert record into database public.identification_logs with default 'pending' status
             const { data: logRecord, error: insertError } = await serviceClient

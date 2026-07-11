@@ -16,19 +16,21 @@ const genAI = new GoogleGenerativeAI(apiKey);
 
 async function run() {
     const prompt = `You are an environmental monitoring assistant for SwampWatch, analyzing the Candaba Swamp ecosystem.
-    Generate exactly 3 complete, fully-formed sentences of ecosystem health insight.`;
+    Identify the bird species in this context. Use your tools to search the web for recent data on 'Anas luzonica' in Candaba Swamp.`;
     
     try {
-        console.log('Testing gemini-1.5-flash...');
-        const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-        const result = await model.generateContent({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }]
+        console.log('Testing gemini-2.5-flash with googleSearch tool...');
+        const model = genAI.getGenerativeModel({ 
+            model: 'gemini-2.5-flash',
+            tools: [{ googleSearch: {} }]
         });
-        const response = await result.response;
-        console.log('gemini-1.5-flash response:', response.text());
+        const result = await model.generateContent(prompt);
+        console.log('gemini-2.5-flash response:', result.response.text().slice(0, 500) + '...');
     } catch (e) {
-        console.error('gemini-1.5-flash failed:', e.message);
+        console.error('gemini-2.5-flash failed:', e.message);
     }
 }
 
 run();
+
+

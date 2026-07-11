@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Volume2, Calendar, ShieldCheck, Tag, Flag } from 'lucide-react';
+import { X, Volume2, Calendar, ShieldCheck, Tag, Flag, AlertTriangle } from 'lucide-react';
 
 interface BirdModalData {
     id?: string;
@@ -159,14 +159,47 @@ export default function BirdDetailModal({ isOpen, onClose, data, onFlag }: BirdD
                         )}
                     </div>
 
-                    <div className="space-y-3">
-                        <h4 className="font-extrabold text-sw-gray-400 uppercase tracking-widest text-[11px]">
-                            ECOLOGICAL BEHAVIOR &amp; HABITAT
-                        </h4>
-                        <p className="text-sm text-sw-gray-700 leading-relaxed bg-sw-gray-50 p-4 rounded-2xl border border-sw-gray-100">
-                            {data.description}
-                        </p>
-                    </div>
+                    {(() => {
+                        const getSightingNoteAndDescription = (fullDescription: string) => {
+                            if (fullDescription && fullDescription.startsWith('[NOTE:')) {
+                                const closeBracketIndex = fullDescription.indexOf(']');
+                                if (closeBracketIndex !== -1) {
+                                    const note = fullDescription.slice(6, closeBracketIndex).trim();
+                                    const description = fullDescription.slice(closeBracketIndex + 1).trim();
+                                    return { note, description };
+                                }
+                            }
+                            return { note: null, description: fullDescription || '' };
+                        };
+
+                        const { note, description } = getSightingNoteAndDescription(data.description);
+                        return (
+                            <div className="space-y-4">
+                                {note && (
+                                    <div className={`p-4 rounded-2xl border text-xs leading-relaxed font-semibold flex items-start gap-2.5 ${
+                                        note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain')
+                                            ? 'bg-rose-50 border-rose-150 text-rose-800'
+                                            : 'bg-amber-50 border-amber-150 text-amber-800'
+                                    }`}>
+                                        <AlertTriangle className={`w-4.5 h-4.5 shrink-0 mt-0.5 ${
+                                            note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain')
+                                                ? 'text-rose-500'
+                                                : 'text-amber-500'
+                                        }`} />
+                                        <span>{note}</span>
+                                    </div>
+                                )}
+                                <div className="space-y-3">
+                                    <h4 className="font-extrabold text-sw-gray-400 uppercase tracking-widest text-[11px]">
+                                        ECOLOGICAL BEHAVIOR &amp; HABITAT
+                                    </h4>
+                                    <p className="text-sm text-sw-gray-700 leading-relaxed bg-sw-gray-50 p-4 rounded-2xl border border-sw-gray-100 whitespace-pre-line">
+                                        {description}
+                                    </p>
+                                </div>
+                            </div>
+                        );
+                    })()}
 
                     {/* Dynamic Vocal Recording — only shown for feed logs that have an audio source */}
                     {(data.audio_url || data.vocal_url) && (
