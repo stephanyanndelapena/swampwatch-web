@@ -371,30 +371,7 @@ export default function SettingsPage() {
                                         </label>
                                     </div>
 
-                                    {/* Preferred Model */}
-                                    <div className="space-y-2">
-                                        <label className="block text-xs font-bold text-sw-gray-600 uppercase tracking-wider">
-                                            Preferred AI Classification Model
-                                        </label>
-                                        <div className="relative">
-                                            <select
-                                                value={settings.preferredModel}
-                                                onChange={(e) => handleSaveSettings({ preferredModel: e.target.value }, 'Preferred Model')}
-                                                className="w-full bg-sw-gray-50 border border-sw-gray-250 rounded-xl outline-none text-sw-gray-800 px-4 py-3 text-sm focus:ring-2 focus:ring-[#7B0000]/30 focus:border-[#7B0000] transition-all appearance-none cursor-pointer"
-                                            >
-                                                <option value="gemini-3.5-flash">Gemini 3.5 Flash (Medium)</option>
-                                                <option value="gemini-2.5-flash">Gemini 2.5 Flash (Default)</option>
-                                                <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
-                                                <option value="gemini-flash-latest">Gemini Flash Latest</option>
-                                            </select>
-                                            <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-sw-gray-500">
-                                                ▼
-                                            </div>
-                                        </div>
-                                        <p className="text-[10px] text-sw-gray-400">
-                                            First fallback selection triggered in backend pipeline during verification checks.
-                                        </p>
-                                    </div>
+
 
                                     {/* Confidence Threshold */}
                                     <div className="space-y-2 pt-2">

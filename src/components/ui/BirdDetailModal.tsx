@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Volume2, Calendar, ShieldCheck, Tag } from 'lucide-react';
+import { X, Volume2, Calendar, ShieldCheck, Tag, Flag } from 'lucide-react';
 
 interface BirdModalData {
+    id?: string;
     common_name: string;
     scientific_name: string;
     image_url: string;
@@ -21,9 +22,10 @@ interface BirdDetailModalProps {
     isOpen: boolean;
     onClose: () => void;
     data: BirdModalData | null;
+    onFlag?: (id: string) => void;
 }
 
-export default function BirdDetailModal({ isOpen, onClose, data }: BirdDetailModalProps) {
+export default function BirdDetailModal({ isOpen, onClose, data, onFlag }: BirdDetailModalProps) {
     const [imageError, setImageError] = useState(false);
     const [prevData, setPrevData] = useState<BirdModalData | null>(null);
     const [mounted, setMounted] = useState(false);
@@ -134,17 +136,26 @@ export default function BirdDetailModal({ isOpen, onClose, data }: BirdDetailMod
 
                 {/* Modal Body (Scrollable) */}
                 <div className="p-6 overflow-y-auto space-y-6 flex-1 text-left">
-                    <div>
-                        <h2 className="text-2xl font-extrabold text-sw-gray-900 leading-tight">
-                            {data.common_name}
-                        </h2>
-                        <p className="italic text-sm text-sw-gray-500 mt-1">
-                            {data.scientific_name}
-                        </p>
-                        {data.logged_by && (
-                            <p className="text-xs text-sw-gray-400 mt-2 font-medium">
-                                Logged by: <span className="text-[#7B2424] font-semibold">{data.logged_by}</span>
-                            </p>
+                    <div className="flex justify-between items-start">
+                        <div>
+                            <h2 className="text-2xl font-extrabold text-sw-gray-900 leading-tight">
+                                {data.common_name}
+                            </h2>
+                            <p className="text-sm italic text-sw-gray-500 mt-1">{data.scientific_name}</p>
+                            {data.logged_by && (
+                                <p className="text-xs text-sw-gray-400 mt-2 font-medium">
+                                    Logged by: <span className="text-[#7B2424] font-semibold">{data.logged_by}</span>
+                                </p>
+                            )}
+                        </div>
+                        {data.id && onFlag && (
+                            <button 
+                                onClick={(e) => { e.stopPropagation(); onFlag(data.id!); onClose(); }}
+                                className="p-2 text-sw-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-colors flex items-center gap-1.5"
+                                title="Flag as incorrect"
+                            >
+                                <Flag className="w-5 h-5" />
+                            </button>
                         )}
                     </div>
 

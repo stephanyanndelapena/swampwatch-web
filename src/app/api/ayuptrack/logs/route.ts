@@ -28,10 +28,13 @@ export async function GET(request: NextRequest) {
     });
 
     try {
+        const url = new URL(request.url);
+        const statusFilter = url.searchParams.get('status') || 'accepted';
+
         const { data: logs, error: selectError } = await serviceClient
             .from('identification_logs')
             .select('*')
-            .eq('status', 'accepted')
+            .eq('status', statusFilter)
             .order('created_at', { ascending: false });
 
         if (selectError) {

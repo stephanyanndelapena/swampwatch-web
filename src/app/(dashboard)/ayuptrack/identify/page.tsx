@@ -1,11 +1,9 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import useSWR from 'swr';
-import {
-    Bird, Upload, Check, Activity, Clock,
-    Database, FileText, Volume2, Music
-} from 'lucide-react';
+import { MapPin, Search, Maximize2, Bird, Info, Check, Share2, UploadCloud, Flag, AlertTriangle, Clock, X, Upload, Activity, Database, FileText, Volume2, Music } from 'lucide-react';
 import { createClient } from '@/app/lib/supabase/client';
 import SkeletonLoader from '@/components/ui/SkeletonLoader';
 import { showToast } from '@/components/ui/Toast';
@@ -133,6 +131,8 @@ export default function AyupTrackIdentifyPage() {
     // Modal Control States
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [selectedBird, setSelectedBird] = useState<SelectedBirdData | null>(null);
+    const [isNonBirdModalOpen, setIsNonBirdModalOpen] = useState(false);
+    const [nonBirdMessage, setNonBirdMessage] = useState('');
 
     // Upload & Pipeline States
     const [dragActive, setDragActive] = useState(false);
@@ -205,6 +205,14 @@ export default function AyupTrackIdentifyPage() {
         captureCoordinates();
     }, [captureCoordinates]);
 
+    const [userRole, setUserRole] = useState<string | null>(null);
+    const [flagConfirmationId, setFlagConfirmationId] = useState<string | null>(null);
+
+    // Pagination State
+    const [currentPage, setCurrentPage] = useState(1);
+    const [flaggedPage, setFlaggedPage] = useState(1);
+    const ITEMS_PER_PAGE = 6;
+
     // Load auth session
     useEffect(() => {
         const fetchSession = async () => {
@@ -213,6 +221,15 @@ export default function AyupTrackIdentifyPage() {
                 const { data: { session } } = await supabase.auth.getSession();
                 if (session) {
                     setToken(session.access_token);
+                    
+                    const { data: profile } = await supabase
+                        .from('profiles')
+                        .select('role')
+                        .eq('id', session.user.id)
+                        .single();
+                    if (profile) {
+                        setUserRole(profile.role);
+                    }
                 }
             } catch (e) {
                 console.error('Error reading auth session:', e);
@@ -227,7 +244,27 @@ export default function AyupTrackIdentifyPage() {
         fetcherWithToken
     );
 
+    // SWR Fetching: Flagged Logs (Admin Only)
+    const { data: flaggedLogs, mutate: mutateFlagged, isValidating: loadingFlagged } = useSWR<IdentificationLog[]>(
+        (token && userRole === 'admin') ? ['/api/ayuptrack/logs?status=rejected', token] : null,
+        fetcherWithToken
+    );
+
     // Dynamic metrics calculation
+    const totalAcceptedCount = Array.isArray(acceptedLogs) ? acceptedLogs.length : 0;
+    const totalPages = Math.ceil(totalAcceptedCount / ITEMS_PER_PAGE);
+    
+    const paginatedLogs = Array.isArray(acceptedLogs)
+        ? acceptedLogs.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE)
+        : [];
+
+    const totalFlaggedCount = Array.isArray(flaggedLogs) ? flaggedLogs.length : 0;
+    const totalFlaggedPages = Math.ceil(totalFlaggedCount / ITEMS_PER_PAGE);
+    
+    const paginatedFlaggedLogs = Array.isArray(flaggedLogs)
+        ? flaggedLogs.slice((flaggedPage - 1) * ITEMS_PER_PAGE, flaggedPage * ITEMS_PER_PAGE)
+        : [];
+
     const todayLogsCount = Array.isArray(acceptedLogs)
         ? acceptedLogs.filter(log => {
             const todayStr = new Date().toISOString().split('T')[0];
@@ -235,8 +272,7 @@ export default function AyupTrackIdentifyPage() {
         }).length
         : 0;
 
-    const totalAcceptedCount = Array.isArray(acceptedLogs) ? acceptedLogs.length : 0;
-    
+
     const avgConfidence = Array.isArray(acceptedLogs) && acceptedLogs.length > 0
         ? Math.round(acceptedLogs.reduce((acc, log) => acc + Number(log.confidence), 0) / acceptedLogs.length)
         : 0;
@@ -285,7 +321,7 @@ export default function AyupTrackIdentifyPage() {
     };
 
     // Run AI Classification Pipeline
-    const handleIdentify = async () => {
+    const handleIdentify = async (logToDatabase: boolean) => {
         if (!selectedFile || !token) return;
 
         setProcessing(true);
@@ -293,6 +329,7 @@ export default function AyupTrackIdentifyPage() {
 
         const formData = new FormData();
         formData.append('file', selectedFile);
+        formData.append('logToDatabase', String(logToDatabase));
         if (latitude !== null) formData.append('latitude', String(latitude));
         if (longitude !== null) formData.append('longitude', String(longitude));
 
@@ -306,15 +343,120 @@ export default function AyupTrackIdentifyPage() {
             const data = await res.json();
 
             if (res.status === 200 && data.success) {
+                // If it was just a scan, patch the image URL to the local preview for immediate display
+                if (!logToDatabase && !data.log.image_url) {
+                    data.log.image_url = previewUrl;
+                }
                 setClassificationResult(data.log);
-                showToast('success', 'Bird identified successfully! Sighting added to public feed.');
-                mutateAccepted(); // immediately refresh public feed
+                
+                if (logToDatabase) {
+                    showToast('success', 'Bird identified successfully! Sighting added to public feed.');
+                    mutateAccepted(); // immediately refresh public feed
+                    if (userRole === 'admin') mutateFlagged();
+                } else {
+                    showToast('success', 'Bird identified successfully!');
+                }
+            } else if (res.status === 200 && data.isBird === false) {
+                setNonBirdMessage(data.message || 'No bird species detected.');
+                setIsNonBirdModalOpen(true);
+                setClassificationResult(null);
             } else {
                 showToast('error', data.error || 'Failed to analyze the bird image.');
             }
         } catch (err) {
             console.error('Classification error:', err);
             showToast('error', 'A network error occurred while running AI analysis.');
+        } finally {
+            setProcessing(false);
+        }
+    };
+
+    const handleLogExisting = async () => {
+        if (!selectedFile || !token || !classificationResult) return;
+        setProcessing(true);
+
+        const formData = new FormData();
+        formData.append('file', selectedFile);
+        formData.append('action', 'log_existing');
+        formData.append('logData', JSON.stringify(classificationResult));
+
+        try {
+            const res = await fetch('/api/ayuptrack/identify', {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${token}` },
+                body: formData
+            });
+            const data = await res.json();
+            if (res.ok && data.success) {
+                setClassificationResult(data.log);
+                showToast('success', 'Bird sighting successfully logged to the public feed!');
+                mutateAccepted();
+                if (userRole === 'admin') mutateFlagged();
+            } else {
+                showToast('error', data.error || 'Failed to log the existing sighting.');
+            }
+        } catch (err) {
+            console.error('Log existing error:', err);
+            showToast('error', 'A network error occurred while logging the sighting.');
+        } finally {
+            setProcessing(false);
+        }
+    };
+
+    const handleFlagSighting = async (logId: string | undefined) => {
+        if (!logId) return;
+
+        if (logId.startsWith('scan-only-')) {
+            if (!selectedFile || !classificationResult) return;
+            setProcessing(true);
+            const formData = new FormData();
+            formData.append('file', selectedFile);
+            formData.append('action', 'flag_existing');
+            formData.append('logData', JSON.stringify(classificationResult));
+            
+            try {
+                const res = await fetch('/api/ayuptrack/identify', {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${token}` },
+                    body: formData
+                });
+                const data = await res.json();
+                if (res.ok && data.success) {
+                    showToast('success', 'Thank you! This incorrect scan has been flagged and submitted to admins.');
+                    resetUpload();
+                    if (userRole === 'admin') mutateFlagged();
+                } else {
+                    showToast('error', data.error || 'Failed to submit flag.');
+                }
+            } catch (err) {
+                console.error('Flag scan-only error:', err);
+                showToast('error', 'A network error occurred while submitting flag.');
+            } finally {
+                setProcessing(false);
+            }
+            return;
+        }
+
+        if (!token) return;
+
+        setProcessing(true);
+        try {
+            const res = await fetch(`/api/ayuptrack/logs/${logId}/flag`, {
+                method: 'PATCH',
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            const data = await res.json();
+            if (res.ok && data.success) {
+                showToast('success', 'Thank you! This identification has been flagged as incorrect.');
+                resetUpload();
+                mutateAccepted(); // Refresh the feed
+                if (userRole === 'admin') mutateFlagged();
+            } else {
+                showToast('error', data.error || 'Failed to flag sighting.');
+            }
+        } catch (err) {
+            console.error('Flag error:', err);
+            showToast('error', 'Network error while flagging the sighting.');
         } finally {
             setProcessing(false);
         }
@@ -422,7 +564,7 @@ export default function AyupTrackIdentifyPage() {
                             <div className="border-b border-sw-gray-100 pb-3">
                                 <h3 className="font-bold text-sw-gray-900 text-md tracking-tight flex items-center gap-2">
                                     <Upload className="w-4.5 h-4.5 text-sw-primary" />
-                                    Upload Specimen Photo
+                                    Upload Bird Photo
                                 </h3>
                             </div>
 
@@ -463,7 +605,7 @@ export default function AyupTrackIdentifyPage() {
                                             <Upload className="w-6 h-6" />
                                         </div>
                                         <div>
-                                            <span className="text-xs font-bold text-sw-gray-800">Drag Specimen Image Here</span>
+                                            <span className="text-xs font-bold text-sw-gray-800">Drag Bird Image Here</span>
                                             <p className="text-[10px] text-sw-gray-400 mt-1">Accepts PNG, JPG, or WEBP up to 5MB</p>
                                         </div>
                                     </div>
@@ -472,24 +614,33 @@ export default function AyupTrackIdentifyPage() {
 
                             {/* Active upload actions */}
                             {selectedFile && (
-                                <div className="flex items-center gap-3 pt-2">
-                                    <button
-                                        onClick={handleIdentify}
-                                        disabled={processing || !token}
-                                        className="flex-1 bg-sw-primary hover:bg-sw-primary-dark text-white font-bold py-2.5 rounded-xl shadow-md transition-all duration-300 flex items-center justify-center gap-2 text-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                                    >
-                                        {processing ? (
-                                            <>
+                                <div className="flex flex-col gap-2 pt-2">
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            onClick={() => handleIdentify(false)}
+                                            disabled={processing || !token}
+                                            className="flex-1 bg-white border-2 border-sw-primary text-sw-primary hover:bg-sw-primary/5 font-bold py-2.5 rounded-xl shadow-sm transition-all duration-300 flex items-center justify-center gap-2 text-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                        >
+                                            {processing ? (
                                                 <Activity className="w-4 h-4 animate-spin" />
-                                                Running AI Taxonomy Parser...
-                                            </>
-                                        ) : (
-                                            <>
+                                            ) : (
                                                 <Bird className="w-4 h-4" />
-                                                Execute Identification Pipeline
-                                            </>
-                                        )}
-                                    </button>
+                                            )}
+                                            {processing ? 'Scanning...' : 'Scan Only'}
+                                        </button>
+                                        <button
+                                            onClick={() => handleIdentify(true)}
+                                            disabled={processing || !token}
+                                            className="flex-[1.5] bg-sw-primary hover:bg-sw-primary-dark text-white font-bold py-2.5 rounded-xl shadow-md transition-all duration-300 flex items-center justify-center gap-2 text-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                        >
+                                            {processing ? (
+                                                <Activity className="w-4 h-4 animate-spin" />
+                                            ) : (
+                                                <Database className="w-4 h-4" />
+                                            )}
+                                            {processing ? 'Logging...' : 'Scan & Log Sighting'}
+                                        </button>
+                                    </div>
                                     <button
                                         onClick={resetUpload}
                                         disabled={processing}
@@ -510,9 +661,18 @@ export default function AyupTrackIdentifyPage() {
                                     <span className="font-extrabold text-xs text-sw-success uppercase tracking-widest flex items-center gap-1.5">
                                         <Check className="w-4 h-4" /> Classification Success
                                     </span>
-                                    <span className="bg-green-50 text-sw-success text-[10px] font-bold px-2 py-0.5 rounded border border-green-200">
-                                        {classificationResult.confidence}% match
-                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        <span className="bg-green-50 text-sw-success text-[10px] font-bold px-2 py-0.5 rounded border border-green-200">
+                                            {classificationResult.confidence}% match
+                                        </span>
+                                        <button 
+                                            onClick={() => handleFlagSighting(classificationResult.id)}
+                                            title="Flag as incorrect"
+                                            className="text-sw-gray-400 hover:text-red-500 transition-colors p-1"
+                                        >
+                                            <Flag className="w-3.5 h-3.5" />
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <div className="space-y-3 text-left">
@@ -539,12 +699,31 @@ export default function AyupTrackIdentifyPage() {
                                         </div>
                                     )}
 
-                                    <div className="bg-green-50 border border-green-100 text-green-800 rounded-xl p-3.5 text-[10px] leading-normal flex items-start gap-2 mt-4">
-                                        <Check className="w-4 h-4 shrink-0 mt-0.5 text-sw-success" />
-                                        <span>
-                                            This log is **Approved** and has been added directly to the public explore feed.
-                                        </span>
-                                    </div>
+                                    {classificationResult.id?.startsWith('scan-only-') ? (
+                                        <div className="bg-blue-50 border border-blue-100 text-blue-800 rounded-xl p-3.5 text-[10px] leading-normal flex flex-col gap-3 mt-4 shadow-sm">
+                                            <div className="flex items-start gap-2">
+                                                <Activity className="w-4 h-4 shrink-0 mt-0.5 text-blue-500" />
+                                                <span>
+                                                    This was a **Scan Only** request. The sighting has not been saved to the public database.
+                                                </span>
+                                            </div>
+                                            <button 
+                                                onClick={handleLogExisting}
+                                                disabled={processing}
+                                                className="self-end bg-blue-600 hover:bg-blue-700 text-white font-bold py-1.5 px-4 rounded-lg text-xs transition-colors shadow-sm flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                                            >
+                                                {processing ? <Activity className="w-3.5 h-3.5 animate-spin" /> : <Database className="w-3.5 h-3.5" />}
+                                                {processing ? 'Logging...' : 'Log Sighting Now'}
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <div className="bg-green-50 border border-green-100 text-green-800 rounded-xl p-3.5 text-[10px] leading-normal flex items-start gap-2 mt-4">
+                                            <Check className="w-4 h-4 shrink-0 mt-0.5 text-sw-success" />
+                                            <span>
+                                                This log is **Approved** and has been added directly to the public explore feed.
+                                            </span>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         ) : processing ? (
@@ -625,11 +804,12 @@ export default function AyupTrackIdentifyPage() {
                             <SkeletonLoader className="h-64 rounded-xl" />
                         </div>
                     ) : Array.isArray(acceptedLogs) && acceptedLogs.length > 0 ? (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                            {acceptedLogs.map((log) => (
-                                <div 
-                                    key={log.id} 
-                                    onClick={() => handleFeedClick(log)}
+                        <>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                {paginatedLogs.map((log) => (
+                                    <div 
+                                        key={log.id} 
+                                        onClick={() => handleFeedClick(log)}
                                     className="bg-white rounded-2xl border border-sw-gray-200 overflow-hidden shadow-sm flex flex-col justify-between h-full hover:shadow-md transition-shadow cursor-pointer group"
                                 >
                                     
@@ -654,9 +834,18 @@ export default function AyupTrackIdentifyPage() {
                                                         Logged by: <span className="font-semibold text-sw-primary">{log.user_name || 'SwampWatch User'}</span>
                                                     </p>
                                                 </div>
-                                                <span className="bg-green-50 text-sw-success text-[9px] font-bold px-1.5 py-0.5 rounded border border-green-200 shrink-0">
-                                                    {Math.round(log.confidence)}% score
-                                                </span>
+                                                <div className="flex items-center gap-1">
+                                                    <span className="bg-green-50 text-sw-success text-[9px] font-bold px-1.5 py-0.5 rounded border border-green-200 shrink-0">
+                                                        {Math.round(log.confidence)}% score
+                                                    </span>
+                                                    <button 
+                                                        onClick={(e) => { e.stopPropagation(); setFlagConfirmationId(log.id); }}
+                                                        className="p-1 text-sw-gray-400 hover:text-red-500 rounded-full transition-colors"
+                                                        title="Flag as incorrect"
+                                                    >
+                                                        <Flag className="w-3.5 h-3.5" />
+                                                    </button>
+                                                </div>
                                             </div>
                                             <p className="text-[11px] text-sw-gray-600 leading-normal line-clamp-3">
                                                 {log.description}
@@ -666,15 +855,125 @@ export default function AyupTrackIdentifyPage() {
                                     </div>
                                 </div>
                             ))}
-                        </div>
+                            </div>
+                            {totalPages > 1 && (
+                                <div className="flex justify-center items-center gap-4 mt-6">
+                                    <button
+                                        onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                                        disabled={currentPage === 1}
+                                        className="px-4 py-2 bg-white hover:bg-sw-gray-50 border border-sw-gray-200 rounded-lg text-xs font-bold text-sw-gray-600 disabled:opacity-50 transition-colors shadow-sm"
+                                    >
+                                        Previous
+                                    </button>
+                                    <span className="text-xs font-bold text-sw-gray-600">
+                                        Page {currentPage} of {totalPages}
+                                    </span>
+                                    <button
+                                        onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                                        disabled={currentPage === totalPages}
+                                        className="px-4 py-2 bg-white hover:bg-sw-gray-50 border border-sw-gray-200 rounded-lg text-xs font-bold text-sw-gray-600 disabled:opacity-50 transition-colors shadow-sm"
+                                    >
+                                        Next
+                                    </button>
+                                </div>
+                            )}
+                        </>
                     ) : (
-                        <div className="bg-white rounded-2xl border border-sw-gray-250 p-12 text-center shadow-sm">
-                            <Bird className="w-12 h-12 text-sw-gray-300 mx-auto mb-3" />
-                            <h3 className="font-bold text-sw-gray-700">No Public Sightings Yet</h3>
-                            <p className="text-xs text-sw-gray-400 mt-1">Upload a specimen image to submit the very first sighting log!</p>
+                        <div className="bg-sw-gray-50 border border-sw-gray-200 border-dashed rounded-2xl p-8 text-center">
+                            <Bird className="w-8 h-8 text-sw-gray-400 mx-auto mb-2 opacity-50" />
+                            <p className="text-sw-gray-500 font-bold text-sm">No recent sightings</p>
+                            <p className="text-sw-gray-400 text-[10px] mt-1">Submit the first specimen for verification.</p>
                         </div>
                     )}
                 </div>
+
+                {/* D. Admin View: Flagged Reports */}
+                {userRole === 'admin' && (
+                    <div className="space-y-4 mt-8 pt-8 border-t border-sw-gray-200">
+                        <div className="border-b border-red-100 pb-3 flex items-center justify-between">
+                            <h2 className="text-xl font-bold text-red-600 flex items-center gap-2">
+                                <AlertTriangle className="w-5.5 h-5.5 shrink-0" />
+                                Flagged Reports
+                            </h2>
+                            <span className="text-xs font-semibold text-red-400">
+                                Identifications flagged by users as incorrect
+                            </span>
+                        </div>
+
+                        {loadingFlagged ? (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                <SkeletonLoader className="h-64 rounded-xl" />
+                                <SkeletonLoader className="h-64 rounded-xl" />
+                            </div>
+                        ) : Array.isArray(flaggedLogs) && flaggedLogs.length > 0 ? (
+                            <>
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                    {paginatedFlaggedLogs.map((log) => (
+                                        <div 
+                                            key={log.id} 
+                                            className="bg-white rounded-2xl border border-red-200 overflow-hidden shadow-sm hover:shadow-md transition-all cursor-pointer group"
+                                            onClick={() => handleFeedClick(log)}
+                                        >
+                                            <div className="h-32 bg-sw-gray-100 relative overflow-hidden">
+                                                <BirdImageWithFallback 
+                                                    src={log.image_url} 
+                                                    alt={log.common_name}
+                                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                                    fallbackLetter={log.common_name.charAt(0).toUpperCase()}
+                                                />
+                                                <div className="absolute top-2 right-2 bg-white/90 backdrop-blur text-red-600 text-[9px] font-extrabold px-2 py-0.5 rounded shadow-sm border border-red-100 flex items-center gap-1">
+                                                    <AlertTriangle className="w-3 h-3" /> Flagged
+                                                </div>
+                                            </div>
+                                            <div className="p-4 flex flex-col justify-between h-[120px]">
+                                                <div>
+                                                    <h4 className="font-extrabold text-sw-gray-900 text-sm leading-tight line-clamp-1">{log.common_name}</h4>
+                                                    <p className="italic text-[10px] text-sw-gray-500 mt-0.5 line-clamp-1">{log.scientific_name}</p>
+                                                </div>
+                                                <div className="flex items-center justify-between mt-3 pt-3 border-t border-sw-gray-100">
+                                                    <div className="flex items-center gap-1.5 text-[9px] text-sw-gray-400 font-bold">
+                                                        <Clock className="w-3 h-3" />
+                                                        {new Date(log.created_at).toLocaleDateString()}
+                                                    </div>
+                                                    <span className="bg-red-50 text-red-600 text-[9px] font-extrabold px-1.5 py-0.5 rounded">
+                                                        {log.confidence}%
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                {totalFlaggedPages > 1 && (
+                                    <div className="flex justify-center items-center gap-4 mt-6">
+                                        <button
+                                            onClick={() => setFlaggedPage(p => Math.max(1, p - 1))}
+                                            disabled={flaggedPage === 1}
+                                            className="px-4 py-2 bg-white hover:bg-red-50 border border-red-200 rounded-lg text-xs font-bold text-red-600 disabled:opacity-50 transition-colors shadow-sm"
+                                        >
+                                            Previous
+                                        </button>
+                                        <span className="text-xs font-bold text-red-600">
+                                            Page {flaggedPage} of {totalFlaggedPages}
+                                        </span>
+                                        <button
+                                            onClick={() => setFlaggedPage(p => Math.min(totalFlaggedPages, p + 1))}
+                                            disabled={flaggedPage === totalFlaggedPages}
+                                            className="px-4 py-2 bg-white hover:bg-red-50 border border-red-200 rounded-lg text-xs font-bold text-red-600 disabled:opacity-50 transition-colors shadow-sm"
+                                        >
+                                            Next
+                                        </button>
+                                    </div>
+                                )}
+                            </>
+                        ) : (
+                            <div className="bg-red-50/30 border border-red-100 border-dashed rounded-2xl p-8 text-center">
+                                <Check className="w-8 h-8 text-green-400 mx-auto mb-2 opacity-70" />
+                                <p className="text-sw-gray-500 font-bold text-sm">No flagged reports</p>
+                                <p className="text-sw-gray-400 text-[10px] mt-1">All identifications are currently looking good.</p>
+                            </div>
+                        )}
+                    </div>
+                )}
             </div>
 
             {/* Reusable Bird Detail Overlay Modal */}
@@ -682,7 +981,85 @@ export default function AyupTrackIdentifyPage() {
                 isOpen={isModalOpen}
                 onClose={() => setIsModalOpen(false)}
                 data={selectedBird}
+                onFlag={setFlagConfirmationId}
             />
+
+            {/* Non-Bird Alert Modal */}
+            {isNonBirdModalOpen && typeof document !== 'undefined' && createPortal(
+                <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in p-4">
+                    <div className="bg-white rounded-2xl p-6 max-w-[300px] w-full mx-auto shadow-xl relative" onClick={e => e.stopPropagation()}>
+                        <button 
+                            onClick={() => setIsNonBirdModalOpen(false)}
+                            className="absolute top-3 right-3 text-sw-gray-400 hover:text-sw-gray-700 transition-colors"
+                        >
+                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                        
+                        <div className="flex flex-col items-center text-center space-y-3">
+                            <div className="w-12 h-12 bg-amber-50 text-amber-500 rounded-full flex items-center justify-center mb-1">
+                                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                </svg>
+                            </div>
+                            <h3 className="text-lg font-extrabold text-sw-gray-900 leading-tight">Not a Bird</h3>
+                            <p className="text-sm text-sw-gray-700 font-medium pb-2">
+                                AyupTrack allows only bird species logs to be submitted to the public database.
+                            </p>
+                            <button 
+                                onClick={() => setIsNonBirdModalOpen(false)}
+                                className="w-full bg-sw-gray-900 hover:bg-black text-white font-bold py-2.5 rounded-xl transition-colors text-sm"
+                            >
+                                Understood
+                            </button>
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            )}
+
+            {/* Flag Confirmation Modal */}
+            {flagConfirmationId && typeof document !== 'undefined' && createPortal(
+                <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in p-4">
+                    <div className="bg-white rounded-2xl p-6 max-w-[320px] w-full mx-auto shadow-xl relative" onClick={e => e.stopPropagation()}>
+                        <button 
+                            onClick={() => setFlagConfirmationId(null)}
+                            className="absolute top-3 right-3 text-sw-gray-400 hover:text-sw-gray-700 transition-colors"
+                        >
+                            <X className="w-4 h-4" />
+                        </button>
+                        
+                        <div className="flex flex-col items-center text-center space-y-4 pt-2">
+                            <div className="w-12 h-12 bg-red-50 text-red-500 rounded-full flex items-center justify-center mb-1">
+                                <Flag className="w-6 h-6" />
+                            </div>
+                            <h3 className="text-lg font-extrabold text-sw-gray-900 leading-tight">Report Incorrect ID</h3>
+                            <p className="text-[11px] text-sw-gray-600 font-medium pb-1 leading-relaxed">
+                                Flagging this log means you believe Gemini mistakenly identified this bird species. This will remove it from the public feed.
+                            </p>
+                            <div className="flex w-full gap-2 pt-2">
+                                <button 
+                                    onClick={() => setFlagConfirmationId(null)}
+                                    className="flex-1 bg-sw-gray-100 hover:bg-sw-gray-200 text-sw-gray-700 font-bold py-2.5 rounded-xl transition-colors text-xs"
+                                >
+                                    Cancel
+                                </button>
+                                <button 
+                                    onClick={() => {
+                                        handleFlagSighting(flagConfirmationId);
+                                        setFlagConfirmationId(null);
+                                    }}
+                                    className="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 rounded-xl transition-colors text-xs shadow-sm"
+                                >
+                                    Flag & Report
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            )}
 
         </div>
     );

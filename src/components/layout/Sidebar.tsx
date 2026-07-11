@@ -144,7 +144,7 @@ export default function Sidebar() {
                     className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-sw-gray-150 bg-sw-gray-50/50 hover:bg-sw-gray-50 dark:border-sw-gray-200/10 dark:bg-sw-gray-100/10 dark:hover:bg-sw-gray-100/20 transition-all duration-200 text-left text-xs font-bold text-sw-gray-700 dark:text-sw-gray-300 cursor-pointer"
                 >
                     <div className="flex items-center gap-2.5">
-                        {isDark ? <Sun className="w-4 h-4 text-sw-accent" /> : <Moon className="w-4 h-4 text-sw-primary" />}
+                        {isDark ? <Moon className="w-4 h-4 text-sw-primary" /> : <Sun className="w-4 h-4 text-sw-accent" />}
                         <span>Night Mode</span>
                     </div>
                     <div className={`w-8 h-4.5 rounded-full p-0.5 transition-colors duration-200 ${isDark ? 'bg-sw-success' : 'bg-sw-gray-200'}`}>
