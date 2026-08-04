@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { initializeGEE, getLatestSentinelImage, computeIndices, evaluateRegionMean, CANDABA_BBOX } from '@/lib/gee/indices';
 import ee from '@google/earthengine';
 
-export const revalidate = 21600; // Cache for 6 hours
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export async function GET() {
     try {
