@@ -14,6 +14,11 @@ export const metadata: Metadata = {
     title: "SwampWatch — Intelligent Ecosystem Monitoring",
     description:
         "SwampWatch: Intelligent Ecosystem Monitoring and Image-Based Bird Tracking System for Candaba Swamp, Pampanga, Philippines.",
+    icons: {
+        icon: "/assets/logo.png",
+        shortcut: "/assets/logo.png",
+        apple: "/assets/logo.png",
+    },
 };
 
 import ThemeSyncer from "@/components/layout/ThemeSyncer";
