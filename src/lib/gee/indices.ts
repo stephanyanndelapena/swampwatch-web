@@ -39,10 +39,11 @@ export const CANDABA_BBOX = [120.65, 15.05, 120.75, 15.16];
 export function getLatestSentinelImage() {
     const geometry = ee.Geometry.Rectangle(CANDABA_BBOX);
 
+    // Expand search to last 180 days and relax cloud threshold to 50% for high availability in tropical regions
     const collection = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
         .filterBounds(geometry)
-        .filterDate(ee.Date(Date.now() - 60 * 24 * 60 * 60 * 1000), ee.Date(Date.now()))
-        .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 20))
+        .filterDate(ee.Date(Date.now() - 180 * 24 * 60 * 60 * 1000), ee.Date(Date.now()))
+        .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 50))
         .sort('system:time_start', false);
 
     return collection.first().clip(geometry);
