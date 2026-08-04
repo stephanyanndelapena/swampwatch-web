@@ -9,7 +9,13 @@ export async function initializeGEE(): Promise<void> {
         }
 
         const clientEmail = process.env.GEE_SERVICE_ACCOUNT_EMAIL;
-        const privateKey = process.env.GEE_PRIVATE_KEY?.replace(/\\n/g, '\n');
+        let privateKey = process.env.GEE_PRIVATE_KEY || '';
+
+        // Strip quotes if user wrapped the key in quotes in Vercel env vars
+        if ((privateKey.startsWith('"') && privateKey.endsWith('"')) || (privateKey.startsWith("'") && privateKey.endsWith("'"))) {
+            privateKey = privateKey.slice(1, -1);
+        }
+        privateKey = privateKey.replace(/\\n/g, '\n').trim();
 
         if (!clientEmail || !privateKey) {
             return reject(new Error('Google Earth Engine credentials are not configured.'));
