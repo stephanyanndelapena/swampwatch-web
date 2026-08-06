@@ -7,6 +7,84 @@ import candabaBirds from './candaba_birds.json';
 const apiKey = process.env.GEMINI_API_KEY || '';
 const genAI = new GoogleGenerativeAI(apiKey);
 
+async function resolveVocalAudio(scientificName: string): Promise<string | null> {
+    if (!scientificName) return null;
+    const xcApiKey = process.env.XENO_CANTO_API_KEY || '';
+    if (!xcApiKey) {
+        console.warn('[Audio] XENO_CANTO_API_KEY is not set — skipping audio lookup. Set it in environment variables.');
+        return null;
+    }
+
+    const cleanName = scientificName.trim();
+    const queries = [
+        `sp:"${cleanName}"`,
+        cleanName
+    ];
+
+    for (const query of queries) {
+        const endpoint = `https://xeno-canto.org/api/3/recordings?query=${encodeURIComponent(query)}&key=${xcApiKey}&per_page=10`;
+        try {
+            console.log(`[Audio] Querying Xeno-Canto v3 for '${query}'...`);
+            const apiResponse = await fetch(endpoint);
+            if (apiResponse.ok) {
+                const data = await apiResponse.json();
+                if (data.recordings && data.recordings.length > 0) {
+                    let directStreamUrl = data.recordings[0].file;
+                    if (directStreamUrl) {
+                        if (directStreamUrl.startsWith('//')) directStreamUrl = 'https:' + directStreamUrl;
+                        else if (directStreamUrl.startsWith('http://')) directStreamUrl = directStreamUrl.replace('http://', 'https://');
+                        console.log(`[Audio] Resolved audio stream URL: ${directStreamUrl}`);
+                        return directStreamUrl;
+                    }
+                }
+            } else {
+                const errText = await apiResponse.text();
+                console.warn(`[Audio] Xeno-Canto v3 returned ${apiResponse.status} for query '${query}':`, errText.slice(0, 200));
+            }
+        } catch (error) {
+            console.error(`[Audio] Xeno-Canto fetch failed for query '${query}':`, error);
+        }
+    }
+
+    return null;
+}
+
+async function incrementGeminiUsage(serviceClient: any) {
+    const todayStr = new Date().toISOString().split('T')[0];
+    try {
+        const { data: existing } = await serviceClient
+            .from('gemini_usage')
+            .select('count')
+            .eq('date', todayStr)
+            .maybeSingle();
+
+        const currentCount = (existing?.count || 0) + 1;
+
+        await serviceClient
+            .from('gemini_usage')
+            .upsert({ date: todayStr, count: currentCount, updated_at: new Date().toISOString() });
+    } catch (e) {
+        console.error('[Gemini Usage] Supabase update error:', e);
+    }
+
+    try {
+        const fs = require('fs');
+        const path = require('path');
+        const usageFilePath = path.join(process.cwd(), 'scratch', 'gemini_usage.json');
+        let count = 1;
+        if (fs.existsSync(usageFilePath)) {
+            try {
+                const data = JSON.parse(fs.readFileSync(usageFilePath, 'utf8'));
+                if (data.date === todayStr) {
+                    count = (data.count || 0) + 1;
+                }
+            } catch (err) {}
+        }
+        fs.writeFileSync(usageFilePath, JSON.stringify({ date: todayStr, count }, null, 2));
+    } catch (err) {}
+}
+
+
 async function generateContentWithFailover(
     genAI: any, 
     prompt: string, 
@@ -147,6 +225,15 @@ export async function POST(request: NextRequest) {
             // Remove the temporary scan-only properties
             delete payload.id;
             delete payload.created_at;
+
+            // Ensure vocal audio recording URL is attached before inserting into DB
+            if (!payload.audio_url || !payload.vocal_url) {
+                const resolvedAudio = await resolveVocalAudio(payload.scientific_name);
+                if (resolvedAudio) {
+                    payload.audio_url = resolvedAudio;
+                    payload.vocal_url = resolvedAudio;
+                }
+            }
 
             const { data: logRecord, error: insertError } = await serviceClient
                 .from('identification_logs')
@@ -328,27 +415,8 @@ If no bird is clearly visible, return { "bbox": null }.`;
         let success = false;
 
         try {
-            // Increment the Gemini usage counter
-            try {
-                const fs = require('fs');
-                const path = require('path');
-                const usageFilePath = path.join(process.cwd(), 'scratch', 'gemini_usage.json');
-                const todayStr = new Date().toISOString().split('T')[0];
-                let count = 1;
-                
-                if (fs.existsSync(usageFilePath)) {
-                    try {
-                        const data = JSON.parse(fs.readFileSync(usageFilePath, 'utf8'));
-                        if (data.date === todayStr) {
-                            count = (data.count || 0) + 1;
-                        }
-                    } catch (e) {}
-                }
-                
-                fs.writeFileSync(usageFilePath, JSON.stringify({ date: todayStr, count }, null, 2));
-            } catch (err) {
-                console.error('[Classify] Failed to increment usage counter:', err);
-            }
+            // Increment the Gemini usage counter in Supabase & local file
+            await incrementGeminiUsage(serviceClient);
 
             const imagePart = {
                 inlineData: {
@@ -556,51 +624,10 @@ If no bird is clearly visible, return { "bbox": null }.`;
             audio_url: null
         };
 
-        const xcApiKey = process.env.XENO_CANTO_API_KEY || '';
-        const targetTaxonomy = payload.scientific_name; // e.g., "Ardea alba" or "Anas luzonica"
-        console.log(`[Audio] Querying Xeno-Canto v3 for '${targetTaxonomy}'...`);
-
-        if (!xcApiKey) {
-            console.warn('[Audio] XENO_CANTO_API_KEY is not set — skipping audio lookup. Set it in .env.local.');
-        } else {
-            const xcQuery = `sp:"${targetTaxonomy}"`;
-            const endpoint = `https://xeno-canto.org/api/3/recordings?query=${encodeURIComponent(xcQuery)}&key=${xcApiKey}&per_page=50`;
-            try {
-                const apiResponse = await fetch(endpoint);
-                if (!apiResponse.ok) {
-                    const errText = await apiResponse.text();
-                    console.warn(`[Audio] Xeno-Canto v3 returned ${apiResponse.status} for '${targetTaxonomy}':`, errText.slice(0, 200));
-                } else {
-                    const data = await apiResponse.json();
-                    const recordingCount = data.recordings?.length ?? 0;
-                    console.log(`[Audio] Xeno-Canto v3 returned ${recordingCount} recording(s) for '${targetTaxonomy}'`);
-
-                    if (recordingCount > 0) {
-                        let directStreamUrl = data.recordings[0].file;
-
-                        // Ensure absolute protocol prefix formatting
-                        if (directStreamUrl && directStreamUrl.startsWith("//")) {
-                            directStreamUrl = "https:" + directStreamUrl;
-                        } else if (directStreamUrl && directStreamUrl.startsWith("http://")) {
-                            directStreamUrl = directStreamUrl.replace("http://", "https://");
-                        }
-
-                        if (directStreamUrl) {
-                            payload.audio_url = directStreamUrl;
-                            payload.vocal_url = directStreamUrl;
-                            console.log(`[Audio] Resolved stream URL: ${directStreamUrl}`);
-                        } else {
-                            console.warn(`[Audio] Recording found but .file field is empty for '${targetTaxonomy}'`);
-                        }
-                    }
-                }
-            } catch (error) {
-                console.error("[Audio] Xeno-Canto fetch failed:", error);
-                // Leave payload.audio_url as null — do not crash the upload pipeline
-            }
-        }
-
-        console.log(`[Audio] Final audio_url before insert: ${payload.audio_url ?? 'NULL (key missing or no results)'}`);
+        const resolvedAudio = await resolveVocalAudio(payload.scientific_name);
+        payload.audio_url = resolvedAudio;
+        payload.vocal_url = resolvedAudio;
+        console.log(`[Audio] Final audio_url before insert: ${payload.audio_url ?? 'NULL (no recording found)'}`);
 
 
 
