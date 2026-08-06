@@ -483,18 +483,16 @@ export default function GeospatialMapPage() {
 
                         {/* Interactive Leaflet Map Wrapper */}
                         <div className="flex-1 min-h-[500px] md:min-h-[600px] relative">
-                            {user && (
-                                <GeospatialMap
-                                    layer={rasterLayer}
-                                    opacity={layerOpacity}
-                                    showBoundary={showBoundary}
-                                    showPins={showPins}
-                                    showThreatZones={showThreatZones}
-                                    showHeatmap={showHeatmap}
-                                    pins={unifiedPins}
-                                    alertThreshold={alertThreshold}
-                                />
-                            )}
+                            <GeospatialMap
+                                layer={rasterLayer}
+                                opacity={layerOpacity}
+                                showBoundary={showBoundary}
+                                showPins={showPins}
+                                showThreatZones={showThreatZones}
+                                showHeatmap={showHeatmap}
+                                pins={unifiedPins}
+                                alertThreshold={alertThreshold}
+                            />
                         </div>
 
                         {/* Information Disclaimer */}
