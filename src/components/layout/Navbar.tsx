@@ -2,18 +2,18 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, BarChart2, Map as MapIcon, Bird, Settings, LogOut, Sun, Moon, Activity, User, LogIn, UserPlus } from 'lucide-react';
+import { LogOut, Sun, Moon, Activity, User, LogIn, UserPlus, Settings } from 'lucide-react';
 import { createClient } from '@/app/lib/supabase/client';
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import logoImg from '@/assets/logo.png';
 import { saveUserSettings } from '@/app/lib/settings';
 
-const BASE_MENU_ITEMS = [
-    { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-    { name: 'Environmental Analytics', href: '/environmental-analytics', icon: BarChart2 },
-    { name: 'Geospatial Map', href: '/geospatial-map', icon: MapIcon },
-    { name: 'AyupTrack', href: '/ayuptrack/identify', icon: Bird },
+const MENU_ITEMS = [
+    { name: 'Dashboard', href: '/dashboard' },
+    { name: 'Environmental Analytics', href: '/environmental-analytics' },
+    { name: 'Geospatial Map', href: '/geospatial-map' },
+    { name: 'AyupTrack', href: '/ayuptrack/identify' },
 ];
 
 export default function Navbar() {
@@ -123,12 +123,8 @@ export default function Navbar() {
     const handleLogout = async () => {
         const supabase = createClient();
         await supabase.auth.signOut();
-        window.location.href = '/login';
+        window.location.href = '/dashboard';
     };
-
-    const menuItems = user
-        ? [...BASE_MENU_ITEMS, { name: 'Settings', href: '/settings', icon: Settings }]
-        : BASE_MENU_ITEMS;
 
     return (
         <header className="w-full bg-white dark:bg-sw-gray-900 border-b border-sw-gray-200 dark:border-sw-gray-800 sticky top-0 z-50 shadow-sm transition-colors duration-300">
@@ -154,22 +150,21 @@ export default function Navbar() {
                     </div>
                 </Link>
 
-                {/* Center Navigation Links */}
+                {/* Center Navigation Links — Only text, uniform single line, no icons, no Settings */}
                 <nav className="hidden md:flex items-center gap-1 lg:gap-2">
-                    {menuItems.map((item) => {
+                    {MENU_ITEMS.map((item) => {
                         const isActive = pathname?.startsWith(item.href) || (pathname === '/dashboard' && item.href === '/dashboard');
                         return (
                             <Link
                                 key={item.name}
                                 href={item.href}
-                                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs lg:text-sm font-semibold transition-all duration-200 ${
+                                className={`whitespace-nowrap px-3.5 py-2 rounded-xl text-xs lg:text-sm font-semibold transition-all duration-200 ${
                                     isActive
-                                        ? 'bg-sw-primary/10 text-sw-primary dark:bg-sw-primary/20 dark:text-red-400'
+                                        ? 'bg-sw-primary/10 text-sw-primary dark:bg-sw-primary/20 dark:text-red-400 font-bold border border-sw-primary/20'
                                         : 'text-sw-gray-600 dark:text-sw-gray-300 hover:bg-sw-gray-100 dark:hover:bg-sw-gray-800 hover:text-sw-gray-900 dark:hover:text-white'
                                 }`}
                             >
-                                <item.icon className={`w-4 h-4 ${isActive ? 'text-sw-primary dark:text-red-400' : 'text-sw-gray-400'}`} />
-                                <span>{item.name}</span>
+                                {item.name}
                             </Link>
                         );
                     })}
@@ -180,11 +175,11 @@ export default function Navbar() {
                     
                     {/* Quota Panel — ONLY shown if user is logged in */}
                     {user && quota && (
-                        <div className="hidden lg:flex items-center gap-2.5 px-3 py-1.5 bg-sw-gray-50 dark:bg-sw-gray-800 border border-sw-gray-200 dark:border-sw-gray-700 rounded-xl text-xs">
+                        <div className="hidden lg:flex items-center gap-2.5 px-3.5 py-1.5 bg-sw-gray-50 dark:bg-sw-gray-800 border border-sw-gray-200 dark:border-sw-gray-700 rounded-xl text-xs">
                             <Activity className="w-3.5 h-3.5 text-sw-primary animate-pulse" />
                             <div className="flex flex-col text-[10px] font-bold">
-                                <span className="text-sw-gray-500 uppercase tracking-wider">AI Quota</span>
-                                <span className="text-sw-primary">{Math.max(0, quota.limit - quota.used)} left</span>
+                                <span className="text-sw-gray-500 uppercase tracking-wider">AI QUOTA</span>
+                                <span className="text-sw-primary">{quota.used} / {quota.limit}</span>
                             </div>
                         </div>
                     )}
@@ -209,39 +204,39 @@ export default function Navbar() {
                                 <div className="w-8 h-8 rounded-full bg-sw-primary/20 flex items-center justify-center text-sw-primary font-extrabold text-sm shrink-0">
                                     {userName.charAt(0).toUpperCase()}
                                 </div>
-                                <span className="hidden sm:block text-xs font-bold text-sw-gray-900 dark:text-white max-w-[100px] truncate">
+                                <span className="hidden sm:block text-xs font-bold text-sw-gray-900 dark:text-white max-w-[120px] truncate">
                                     {userName}
                                 </span>
                             </button>
 
                             {showProfileMenu && (
-                                <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-sw-gray-800 rounded-xl shadow-xl border border-sw-gray-200 dark:border-sw-gray-700 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                                <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-sw-gray-800 rounded-2xl shadow-xl border border-sw-gray-200 dark:border-sw-gray-700 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150">
                                     <div className="p-3 border-b border-sw-gray-100 dark:border-sw-gray-700">
                                         <p className="text-xs font-bold text-sw-gray-900 dark:text-white truncate">{userName}</p>
                                         <p className="text-[11px] text-sw-gray-500 dark:text-sw-gray-400 truncate">{userEmail}</p>
                                     </div>
-                                    <div className="p-1.5">
+                                    <div className="p-1.5 space-y-0.5">
                                         <Link
                                             href="/profile"
                                             onClick={() => setShowProfileMenu(false)}
-                                            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-sw-gray-700 dark:text-sw-gray-200 hover:bg-sw-gray-50 dark:hover:bg-sw-gray-700 rounded-lg transition-colors"
+                                            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-sw-gray-700 dark:text-sw-gray-200 hover:bg-sw-gray-50 dark:hover:bg-sw-gray-700 rounded-lg transition-colors"
                                         >
-                                            <User className="w-3.5 h-3.5" />
+                                            <User className="w-4 h-4 text-sw-gray-500" />
                                             Edit Profile
                                         </Link>
                                         <Link
                                             href="/settings"
                                             onClick={() => setShowProfileMenu(false)}
-                                            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-sw-gray-700 dark:text-sw-gray-200 hover:bg-sw-gray-50 dark:hover:bg-sw-gray-700 rounded-lg transition-colors"
+                                            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-sw-gray-700 dark:text-sw-gray-200 hover:bg-sw-gray-50 dark:hover:bg-sw-gray-700 rounded-lg transition-colors"
                                         >
-                                            <Settings className="w-3.5 h-3.5" />
+                                            <Settings className="w-4 h-4 text-sw-gray-500" />
                                             Settings
                                         </Link>
                                         <button
                                             onClick={handleLogout}
-                                            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-sw-error hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors text-left"
+                                            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-sw-error hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors text-left cursor-pointer"
                                         >
-                                            <LogOut className="w-3.5 h-3.5" />
+                                            <LogOut className="w-4 h-4 text-sw-error" />
                                             Sign Out
                                         </button>
                                     </div>
@@ -253,14 +248,14 @@ export default function Navbar() {
                         <div className="flex items-center gap-2">
                             <Link
                                 href="/login"
-                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-sw-gray-700 dark:text-sw-gray-200 hover:bg-sw-gray-100 dark:hover:bg-sw-gray-800 transition-colors"
+                                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold text-sw-gray-700 dark:text-sw-gray-200 hover:bg-sw-gray-100 dark:hover:bg-sw-gray-800 transition-colors"
                             >
                                 <LogIn className="w-3.5 h-3.5" />
                                 <span>Sign In</span>
                             </Link>
                             <Link
                                 href="/register"
-                                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-sw-primary hover:bg-sw-primary/90 shadow-sm transition-all duration-200"
+                                className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold text-white bg-sw-primary hover:bg-sw-primary/90 shadow-sm transition-all duration-200"
                             >
                                 <UserPlus className="w-3.5 h-3.5" />
                                 <span>Sign Up</span>
@@ -271,20 +266,19 @@ export default function Navbar() {
 
             </div>
 
-            {/* Mobile Navigation Row */}
-            <div className="md:hidden flex items-center justify-around border-t border-sw-gray-100 dark:border-sw-gray-800 py-2 px-2 bg-sw-gray-50/50 dark:bg-sw-gray-900">
-                {menuItems.map((item) => {
+            {/* Mobile Navigation Row — Text only, single line */}
+            <div className="md:hidden flex items-center justify-around border-t border-sw-gray-100 dark:border-sw-gray-800 py-2.5 px-2 bg-sw-gray-50/50 dark:bg-sw-gray-900 overflow-x-auto">
+                {MENU_ITEMS.map((item) => {
                     const isActive = pathname?.startsWith(item.href) || (pathname === '/dashboard' && item.href === '/dashboard');
                     return (
                         <Link
                             key={item.name}
                             href={item.href}
-                            className={`flex flex-col items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold ${
-                                isActive ? 'text-sw-primary dark:text-red-400' : 'text-sw-gray-500 dark:text-sw-gray-400'
+                            className={`whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-bold ${
+                                isActive ? 'text-sw-primary dark:text-red-400 bg-sw-primary/10' : 'text-sw-gray-600 dark:text-sw-gray-400'
                             }`}
                         >
-                            <item.icon className="w-4 h-4" />
-                            <span>{item.name}</span>
+                            {item.name}
                         </Link>
                     );
                 })}

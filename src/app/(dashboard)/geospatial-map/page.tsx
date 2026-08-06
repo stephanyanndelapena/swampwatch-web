@@ -132,7 +132,7 @@ export default function GeospatialMapPage() {
     // SWR Data Fetching (eBird sightings within radius)
     const ebirdQueryUrl = `/api/ebird/recent?dist=${radius}&lat=15.104&lng=120.7&maxResults=100&refresh=${refreshTrigger}`;
     const { data: recentBirds, mutate: mutateBirds, isValidating: loadingBirds } = useSWR(
-        user ? ebirdQueryUrl : null,
+        ebirdQueryUrl,
         fetcher,
         {
             revalidateOnFocus: false,
@@ -142,8 +142,8 @@ export default function GeospatialMapPage() {
 
     // SWR Data Fetching (SwampWatch Database Logs)
     const { data: dbLogs, mutate: mutateLogs } = useSWR<DatabaseSightingLog[]>(
-        token ? [`/api/ayuptrack/logs?status=accepted&refresh=${refreshTrigger}`, token] : null,
-        fetcherWithToken,
+        `/api/ayuptrack/logs?status=accepted&refresh=${refreshTrigger}`,
+        fetcher,
         {
             revalidateOnFocus: false,
             refreshInterval: 0
