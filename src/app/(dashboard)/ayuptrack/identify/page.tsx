@@ -1,14 +1,20 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import useSWR from 'swr';
-import { MapPin, Search, Maximize2, Bird, Info, Check, Share2, UploadCloud, Flag, AlertTriangle, Clock, X, Upload, Activity, Database, FileText, Volume2, Music } from 'lucide-react';
+import { MapPin, Search, Maximize2, Bird, Info, Check, Share2, UploadCloud, Flag, AlertTriangle, Clock, X, Upload, Activity, Database, FileText, Volume2, Music, LogIn, UserPlus } from 'lucide-react';
 import { createClient } from '@/app/lib/supabase/client';
 import SkeletonLoader from '@/components/ui/SkeletonLoader';
 import { showToast } from '@/components/ui/Toast';
 import BirdDetailModal from '@/components/ui/BirdDetailModal';
 import { resolveMedia } from '@/lib/media/aggregator';
+
+const fetcherPublic = async (url: string) => {
+    const res = await fetch(url);
+    return res.json();
+};
 
 const fetcherWithToken = async ([url, token]: [string, string]) => {
     const res = await fetch(url, {
@@ -267,10 +273,10 @@ export default function AyupTrackIdentifyPage() {
         fetchSession();
     }, []);
 
-    // SWR Fetching: Accepted Logs
+    // SWR Fetching: Accepted Logs (Publicly accessible for guests & users)
     const { data: acceptedLogs, mutate: mutateAccepted, isValidating: loadingAccepted } = useSWR<IdentificationLog[]>(
-        token ? ['/api/ayuptrack/logs?status=accepted', token] : null,
-        fetcherWithToken
+        '/api/ayuptrack/logs?status=accepted',
+        fetcherPublic
     );
 
     // SWR Fetching: Flagged Logs (Admin Only)
@@ -644,13 +650,42 @@ export default function AyupTrackIdentifyPage() {
 
                     {/* Upload Dropzone Side */}
                     <div className="lg:col-span-7 space-y-6">
-                        <div className="bg-white rounded-2xl border border-sw-gray-150 p-6 shadow-sm space-y-6">
-                            <div className="border-b border-sw-gray-100 pb-3">
-                                <h3 className="font-bold text-sw-gray-900 text-md tracking-tight flex items-center gap-2">
-                                    <Upload className="w-4.5 h-4.5 text-sw-primary" />
-                                    Upload Bird Photo
-                                </h3>
+                        {!token ? (
+                            <div className="bg-white dark:bg-sw-gray-900 rounded-2xl border border-sw-gray-150 dark:border-sw-gray-800 p-8 shadow-sm text-center space-y-4">
+                                <div className="w-14 h-14 bg-sw-primary/10 rounded-full flex items-center justify-center text-sw-primary mx-auto">
+                                    <Bird className="w-7 h-7" />
+                                </div>
+                                <div className="space-y-1">
+                                    <h3 className="font-bold text-sw-gray-900 dark:text-white text-lg">AI Bird Species Identification</h3>
+                                    <p className="text-xs text-sw-gray-500 dark:text-sw-gray-400 max-w-md mx-auto">
+                                        Sign in to upload bird photos, analyze species using Gemini Multimodal Vision AI, and contribute to the Candaba Swamp observation database.
+                                    </p>
+                                </div>
+                                <div className="flex items-center justify-center gap-3 pt-2">
+                                    <Link
+                                        href="/login"
+                                        className="flex items-center gap-1.5 px-5 py-2.5 bg-sw-primary text-white font-bold rounded-xl text-xs hover:bg-sw-primary/90 transition-all shadow-sm"
+                                    >
+                                        <LogIn className="w-4 h-4" />
+                                        <span>Sign In to Upload</span>
+                                    </Link>
+                                    <Link
+                                        href="/register"
+                                        className="flex items-center gap-1.5 px-5 py-2.5 bg-sw-gray-100 dark:bg-sw-gray-800 text-sw-gray-700 dark:text-sw-gray-200 font-bold rounded-xl text-xs hover:bg-sw-gray-200 dark:hover:bg-sw-gray-700 transition-colors"
+                                    >
+                                        <UserPlus className="w-4 h-4" />
+                                        <span>Create Account</span>
+                                    </Link>
+                                </div>
                             </div>
+                        ) : (
+                            <div className="bg-white dark:bg-sw-gray-900 rounded-2xl border border-sw-gray-150 dark:border-sw-gray-800 p-6 shadow-sm space-y-6">
+                                <div className="border-b border-sw-gray-100 dark:border-sw-gray-800 pb-3">
+                                    <h3 className="font-bold text-sw-gray-900 dark:text-white text-md tracking-tight flex items-center gap-2">
+                                        <Upload className="w-4.5 h-4.5 text-sw-primary" />
+                                        Upload Bird Photo
+                                    </h3>
+                                </div>
 
                             {/* Interactive Drag/Drop Zone */}
                             <div
@@ -734,7 +769,8 @@ export default function AyupTrackIdentifyPage() {
                                 </div>
                             )}
                         </div>
-                    </div>
+                    )}
+                </div>
 
                     {/* Pipeline Result Panel Side */}
                     <div className="lg:col-span-5">

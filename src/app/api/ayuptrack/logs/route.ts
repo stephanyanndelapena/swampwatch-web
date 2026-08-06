@@ -2,25 +2,30 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
 export async function GET(request: NextRequest) {
-    const authHeader = request.headers.get('authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-        return NextResponse.json({ error: 'Unauthorized: Missing token' }, { status: 401 });
-    }
-    const token = authHeader.split(' ')[1];
+    const url = new URL(request.url);
+    const statusFilter = url.searchParams.get('status') || 'accepted';
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
     const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
     const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
-    // Authenticate user
-    const userClient = createClient(supabaseUrl, supabaseAnonKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-        global: { headers: { Authorization: `Bearer ${token}` } }
-    });
+    // Require auth only for non-accepted logs (pending/rejected admin views)
+    if (statusFilter !== 'accepted') {
+        const authHeader = request.headers.get('authorization');
+        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            return NextResponse.json({ error: 'Unauthorized: Missing token' }, { status: 401 });
+        }
+        const token = authHeader.split(' ')[1];
 
-    const { data: { user }, error: authError } = await userClient.auth.getUser();
-    if (authError || !user) {
-        return NextResponse.json({ error: 'Unauthorized: Invalid token' }, { status: 401 });
+        const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+            auth: { persistSession: false, autoRefreshToken: false },
+            global: { headers: { Authorization: `Bearer ${token}` } }
+        });
+
+        const { data: { user }, error: authError } = await userClient.auth.getUser();
+        if (authError || !user) {
+            return NextResponse.json({ error: 'Unauthorized: Invalid token' }, { status: 401 });
+        }
     }
 
     const serviceClient = createClient(supabaseUrl, supabaseServiceKey, {
@@ -28,9 +33,6 @@ export async function GET(request: NextRequest) {
     });
 
     try {
-        const url = new URL(request.url);
-        const statusFilter = url.searchParams.get('status') || 'accepted';
-
         const { data: logs, error: selectError } = await serviceClient
             .from('identification_logs')
             .select('*')
@@ -49,3 +51,4 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: msg }, { status: 500 });
     }
 }
+

@@ -40,11 +40,11 @@ export async function proxy(request: NextRequest) {
     const authPages = ['/login', '/register', '/forgot-password', '/reset-password'];
     const isAuthPage = authPages.some((page) => pathname.startsWith(page));
 
-    // Protected routes
-    const protectedPaths = ['/dashboard', '/environmental-analytics', '/geospatial-map', '/ayuptrack', '/reports'];
+    // Protected routes requiring user login
+    const protectedPaths = ['/settings', '/profile', '/admin', '/reports'];
     const isProtected = protectedPaths.some((path) => pathname.startsWith(path));
 
-    // Redirect unauthenticated users to login
+    // Redirect unauthenticated users trying to access protected paths to login
     if (!user && isProtected) {
         const url = request.nextUrl.clone();
         url.pathname = '/login';
