@@ -114,7 +114,12 @@ Ensure you write 3 full sentences that end with periods. Do not cut off mid-sent
         // 4. Call Gemini
         let text = '';
         try {
-            const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash' });
+            let model;
+            try {
+                model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+            } catch {
+                model = genAI.getGenerativeModel({ model: 'gemini-flash-latest' });
+            }
             const result = await model.generateContent({
                 contents: [{ role: 'user', parts: [{ text: prompt }] }]
             });

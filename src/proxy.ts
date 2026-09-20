@@ -35,6 +35,16 @@ export async function proxy(request: NextRequest) {
     } = await supabase.auth.getUser();
 
     const { pathname } = request.nextUrl;
+    const authCode = request.nextUrl.searchParams.get('code');
+
+    // If an OAuth code arrives on root or login, forward to callback handler
+    if (authCode && !pathname.startsWith('/auth/callback')) {
+        const next = request.nextUrl.searchParams.get('next') ?? '/dashboard';
+        const url = request.nextUrl.clone();
+        url.pathname = '/auth/callback';
+        url.search = `?code=${authCode}&next=${encodeURIComponent(next)}`;
+        return NextResponse.redirect(url);
+    }
 
     // Auth pages that logged-in users should be redirected away from
     const authPages = ['/login', '/register', '/forgot-password', '/reset-password'];

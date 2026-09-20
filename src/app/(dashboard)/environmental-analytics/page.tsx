@@ -159,7 +159,9 @@ export default function EnvironmentalAnalyticsPage() {
                 body: JSON.stringify({
                     reportName: `Candaba Swamp — ${reportInterval.charAt(0).toUpperCase() + reportInterval.slice(1)} Environmental Report`,
                     liveMetrics,  // pass real GEE readings so PDF matches the page exactly
-                    interval: reportInterval
+                    interval: reportInterval,
+                    timeseries,
+                    landCover
                 })
             });
             const result = await res.json();

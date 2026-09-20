@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { MapContainer, TileLayer, Polygon, Marker, Popup, Circle, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Polygon, Marker, Popup, Circle, LayerGroup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
 
@@ -81,6 +81,8 @@ function AutoFitBounds({ pins }: { pins: UnifiedPin[] }) {
     const prevPinsLengthRef = useRef(pins.length);
 
     useEffect(() => {
+        if (!map) return;
+
         // Reset fits if pins length changes
         if (pins.length !== prevPinsLengthRef.current) {
             hasFitRef.current = false;
@@ -88,9 +90,25 @@ function AutoFitBounds({ pins }: { pins: UnifiedPin[] }) {
         }
 
         if (pins && pins.length > 0 && !hasFitRef.current) {
-            const bounds = L.latLngBounds(pins.map(p => [p.lat, p.lng]));
-            map.fitBounds(bounds, { padding: [50, 50], maxZoom: 13 });
-            hasFitRef.current = true;
+            const validPins = pins.filter(p => typeof p.lat === 'number' && !isNaN(p.lat) && typeof p.lng === 'number' && !isNaN(p.lng));
+            if (validPins.length === 0) return;
+
+            const timer = setTimeout(() => {
+                try {
+                    const container = map.getContainer();
+                    if (!container || !container.parentElement) return;
+
+                    const bounds = L.latLngBounds(validPins.map(p => [p.lat, p.lng]));
+                    if (bounds.isValid()) {
+                        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 13, animate: false });
+                        hasFitRef.current = true;
+                    }
+                } catch (err) {
+                    console.warn("AutoFitBounds caught error:", err);
+                }
+            }, 100);
+
+            return () => clearTimeout(timer);
         }
     }, [pins, map]);
 
@@ -340,7 +358,7 @@ export default function GeospatialMap({
                     const innerRadius = 200 + count * 20;
 
                     return (
-                        <div key={`heatmap-group-${pin.id}`}>
+                        <LayerGroup key={`heatmap-group-${pin.id}`}>
                             {/* Outer Glow Heat Circle */}
                             <Circle
                                 center={[pin.lat, pin.lng]}
@@ -364,7 +382,7 @@ export default function GeospatialMap({
                                     interactive: false
                                 }}
                             />
-                        </div>
+                        </LayerGroup>
                     );
                 })}
             </MapContainer>
