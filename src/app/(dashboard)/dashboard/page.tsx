@@ -397,7 +397,7 @@ export default function DashboardPage() {
                     </button>
 
                     {showNotifications && (
-                        <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-lg border border-sw-gray-100 z-[2000] overflow-hidden">
+                        <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] sm:w-80 max-w-sm bg-white rounded-xl shadow-lg border border-sw-gray-100 z-[2000] overflow-hidden">
                             <div className="p-4 border-b border-sw-gray-100 flex justify-between items-center bg-sw-gray-50/50">
                                 <h3 className="font-semibold text-sw-gray-900">Notifications</h3>
                                 <button 

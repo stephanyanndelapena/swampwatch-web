@@ -129,6 +129,24 @@
     border-color: #384051 !important;
 }
 
+/* Brand typography rules */
+.text-brand-title {
+    color: #7B0000;
+}
+.dark .text-brand-title,
+html.dark .text-brand-title {
+    color: #ffffff !important;
+}
+
+/* Ensure white text is always pure white in dark mode */
+.dark .text-white,
+.dark .dark\:text-white,
+html.dark [class*="dark:text-white"],
+html.dark [class*="text-white"] {
+    color: #ffffff !important;
+}
+
+
 
 
 body {
@@ -242,3 +260,33 @@ body {
 .strength-very-strong {
     background-color: #16A34A;
 }
+
+/* Scrollbar utilities for mobile tabs */
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
+/* Custom subtle scrollbar */
+.custom-scrollbar::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 9999px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 9999px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+.custom-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.25) rgba(255, 255, 255, 0.05);
+}

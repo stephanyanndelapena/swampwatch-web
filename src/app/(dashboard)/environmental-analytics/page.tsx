@@ -213,15 +213,15 @@ export default function EnvironmentalAnalyticsPage() {
             {/* ── Header ── */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-sw-gray-150 pb-5">
                 <div>
-                    <h1 className="text-3xl font-extrabold text-sw-gray-900 tracking-tight flex items-center gap-2">
-                        <BarChart2 className="text-sw-primary w-8 h-8" />
+                    <h1 className="text-2xl sm:text-3xl font-extrabold text-sw-gray-900 tracking-tight flex items-center gap-2">
+                        <BarChart2 className="text-sw-primary w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
                         Environmental Analytics
                     </h1>
-                    <div className="inline-flex items-center gap-1.5 bg-sw-gray-100 border border-sw-gray-200 text-sw-gray-600 rounded-full px-3 py-1 text-xs font-semibold mt-2">
-                        <MapPin className="w-3.5 h-3.5 text-sw-primary" />
-                        Candaba Swamp, PH | 15°04&apos;26.7&quot;N 120°52&apos;49.0&quot;E
+                    <div className="inline-flex flex-wrap items-center gap-1.5 bg-sw-gray-100 border border-sw-gray-200 text-sw-gray-600 rounded-2xl sm:rounded-full px-3 py-1 text-xs font-semibold mt-2">
+                        <MapPin className="w-3.5 h-3.5 text-sw-primary shrink-0" />
+                        <span>Candaba Swamp, PH | 15°04&apos;26.7&quot;N 120°52&apos;49.0&quot;E</span>
                         {liveMetrics && (
-                            <span className="ml-2 text-sw-gray-400">
+                            <span className="text-sw-gray-400">
                                 · {liveMetrics.image_date} · Cloud {liveMetrics.cloud_cover.toFixed(0)}%
                             </span>
                         )}
@@ -230,11 +230,11 @@ export default function EnvironmentalAnalyticsPage() {
                 {loadingUser ? (
                     <SkeletonLoader className="h-10 w-64 rounded-lg" />
                 ) : user && role === 'admin' ? (
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                         <select
                             value={reportInterval}
                             onChange={(e) => setReportInterval(e.target.value as 'weekly' | 'monthly' | 'yearly')}
-                            className="border border-sw-gray-200 rounded-lg px-3 py-2 text-sm font-semibold text-sw-gray-700 bg-white outline-none focus:ring-2 focus:ring-sw-primary/20 shadow-sm cursor-pointer"
+                            className="border border-sw-gray-200 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold text-sw-gray-700 bg-white outline-none focus:ring-2 focus:ring-sw-primary/20 shadow-sm cursor-pointer"
                         >
                             <option value="weekly">Weekly Report</option>
                             <option value="monthly">Monthly Report</option>
@@ -243,7 +243,7 @@ export default function EnvironmentalAnalyticsPage() {
                         <button
                             onClick={handleExport}
                             disabled={exporting || loadingMetrics}
-                            className="bg-sw-primary hover:bg-sw-primary-dark text-white font-bold py-2.5 px-5 rounded-lg shadow-md transition-all duration-300 flex items-center gap-2 text-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                            className="bg-sw-primary hover:bg-sw-primary-dark text-white font-bold py-2 sm:py-2.5 px-4 sm:px-5 rounded-lg shadow-md transition-all duration-300 flex items-center gap-2 text-xs sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                         >
                             {exporting
                                 ? <><Loader2 className="w-4 h-4 animate-spin" /> Exporting...</>

@@ -88,6 +88,7 @@ export default function GeospatialMapPage() {
     const [radius, setRadius] = useState<number>(25); // in km
     const [alertThreshold, setAlertThreshold] = useState<number>(5); // ebird counts
     const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
+    const [mobileTab, setMobileTab] = useState<'map' | 'controls'>('map');
 
     // Load User and Profile Role & Session Token & Custom Defaults
     useEffect(() => {
@@ -212,21 +213,21 @@ export default function GeospatialMapPage() {
     return (
         <div className="space-y-6 pb-12 animate-fade-in-up">
             {/* Header Area */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-sw-gray-150 pb-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 border-b border-sw-gray-150 pb-5">
                 <div>
-                    <h1 className="text-3xl font-extrabold text-sw-gray-900 tracking-tight flex items-center gap-2">
-                        <MapPin className="text-sw-primary w-8 h-8 shrink-0" />
+                    <h1 className="text-2xl sm:text-3xl font-extrabold text-sw-gray-900 tracking-tight flex items-center gap-2">
+                        <MapPin className="text-sw-primary w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
                         Interactive Geospatial Map
                     </h1>
-                    <p className="text-sm text-sw-gray-500 mt-2">
+                    <p className="text-xs sm:text-sm text-sw-gray-500 mt-1 sm:mt-2">
                         Configure Earth Engine indices, eBird telemetry grids, and administrative vector buffers.
                     </p>
                 </div>
 
                 {loadingUser ? (
-                    <SkeletonLoader className="h-10 w-44 rounded-lg" />
+                    <SkeletonLoader className="h-10 w-44 rounded-lg self-start sm:self-auto" />
                 ) : (
-                    <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-xl border border-sw-gray-200 shadow-sm">
+                    <div className="flex items-center gap-2 bg-white px-3.5 py-2 rounded-xl border border-sw-gray-200 shadow-sm self-start sm:self-auto shrink-0">
                         {isAdmin ? (
                             <>
                                 <ShieldAlert className="w-5 h-5 text-sw-primary animate-pulse shrink-0" />
@@ -248,15 +249,41 @@ export default function GeospatialMapPage() {
                 )}
             </div>
 
+            {/* Mobile View Toggle Bar (Only on small screens < lg) */}
+            <div className="lg:hidden flex items-center bg-sw-gray-100 dark:bg-white/5 p-1 rounded-xl border border-sw-gray-200 dark:border-white/10">
+                <button
+                    onClick={() => setMobileTab('map')}
+                    className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        mobileTab === 'map'
+                            ? 'bg-white dark:bg-[#1a1e26] text-sw-primary dark:text-red-300 shadow-sm'
+                            : 'text-sw-gray-600 dark:text-sw-gray-400 hover:text-sw-gray-900 dark:hover:text-white'
+                    }`}
+                >
+                    <Eye className="w-3.5 h-3.5" />
+                    Interactive Map
+                </button>
+                <button
+                    onClick={() => setMobileTab('controls')}
+                    className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        mobileTab === 'controls'
+                            ? 'bg-white dark:bg-[#1a1e26] text-sw-primary dark:text-red-300 shadow-sm'
+                            : 'text-sw-gray-600 dark:text-sw-gray-400 hover:text-sw-gray-900 dark:hover:text-white'
+                    }`}
+                >
+                    <Sliders className="w-3.5 h-3.5" />
+                    Layers &amp; Filters
+                </button>
+            </div>
+
             {/* Layout Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
                 {/* 1. Left Control Panel Sidebar */}
-                <div className="lg:col-span-4 space-y-6 flex flex-col">
-                    <div className="bg-white rounded-2xl border border-sw-gray-150 p-6 shadow-sm space-y-6 flex-1">
+                <div className={`lg:col-span-4 space-y-6 flex-col ${mobileTab === 'controls' ? 'flex' : 'hidden lg:flex'}`}>
+                    <div className="bg-white dark:bg-[#1a1e26] rounded-2xl border border-sw-gray-150 dark:border-white/10 p-5 sm:p-6 shadow-sm space-y-6 flex-1">
                         
                         {/* Control Panel Section Title */}
-                        <div className="flex items-center justify-between border-b border-sw-gray-100 pb-3">
-                            <span className="font-bold text-sw-gray-900 tracking-tight text-md flex items-center gap-2">
+                        <div className="flex items-center justify-between border-b border-sw-gray-100 dark:border-white/10 pb-3">
+                            <span className="font-bold text-sw-gray-900 dark:text-white tracking-tight text-md flex items-center gap-2">
                                 <Sliders className="w-4 h-4 text-sw-primary" />
                                 Control Sidebar
                             </span>
@@ -276,7 +303,7 @@ export default function GeospatialMapPage() {
                                 <Layers className="w-3.5 h-3.5" />
                                 Satellite Raster Layers (GEE)
                             </h3>
-                            <div className="grid grid-cols-2 gap-2">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2">
                                 {[
                                     { id: 'truecolor', name: 'True Color SR' },
                                     { id: 'ndwi', name: 'Water (NDWI)' },
@@ -286,10 +313,12 @@ export default function GeospatialMapPage() {
                                 ].map((layer) => (
                                     <label
                                         key={layer.id}
-                                        className={`flex items-center justify-center px-3 py-2.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                                        className={`flex items-center justify-center px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-xl border text-xs font-bold cursor-pointer transition-all text-center ${
+                                            layer.id === 'none' ? 'col-span-2 sm:col-span-1 lg:col-span-2' : ''
+                                        } ${
                                             rasterLayer === layer.id
-                                                ? 'bg-sw-primary/10 border-sw-primary text-sw-primary shadow-sm'
-                                                : 'bg-sw-gray-50/50 border-sw-gray-200 text-sw-gray-600 hover:bg-sw-gray-50'
+                                                ? 'bg-sw-primary/10 border-sw-primary text-sw-primary shadow-sm dark:bg-sw-primary/20 dark:text-red-400'
+                                                : 'bg-sw-gray-50/50 dark:bg-white/5 border-sw-gray-200 dark:border-white/10 text-sw-gray-600 dark:text-sw-gray-300 hover:bg-sw-gray-50 dark:hover:bg-white/10'
                                         }`}
                                     >
                                         <input
@@ -329,7 +358,7 @@ export default function GeospatialMapPage() {
                         <div className="space-y-3 pt-2">
                             <h3 className="text-xs font-extrabold text-sw-gray-400 uppercase tracking-wider flex items-center gap-1.5">
                                 <Radio className="w-3.5 h-3.5" />
-                                Vector & Telemetry Layers (eBird)
+                                Vector &amp; Telemetry Layers (eBird)
                             </h3>
                             <div className="space-y-2">
                                 {/* Validated Pins Checkbox */}
@@ -464,25 +493,45 @@ export default function GeospatialMapPage() {
                             </div>
                         </div>
 
+                        {/* Mobile Return to Map Button */}
+                        <div className="lg:hidden pt-2 border-t border-sw-gray-100">
+                            <button
+                                onClick={() => setMobileTab('map')}
+                                className="w-full py-2.5 bg-sw-primary text-white text-xs font-bold rounded-xl shadow-sm hover:bg-sw-primary/90 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                                <Eye className="w-3.5 h-3.5" />
+                                Apply &amp; View Map
+                            </button>
+                        </div>
+
                     </div>
                 </div>
 
                 {/* 2. Right Map Viewport Canvas */}
-                <div className="lg:col-span-8 flex flex-col">
-                    <div className="bg-white rounded-2xl border border-sw-gray-150 p-4 shadow-sm h-full flex flex-col justify-between">
+                <div className={`lg:col-span-8 flex-col ${mobileTab === 'map' ? 'flex' : 'hidden lg:flex'}`}>
+                    <div className="bg-white dark:bg-[#1a1e26] rounded-2xl border border-sw-gray-150 dark:border-white/10 p-3 sm:p-4 shadow-sm h-full flex flex-col justify-between">
                         {/* Map View Title & Controls */}
-                        <div className="flex justify-between items-center mb-3">
+                        <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
                             <span className="text-xs font-extrabold text-sw-gray-400 uppercase tracking-widest flex items-center gap-1.5">
-                                <Eye className="w-3.5 h-3.5 text-sw-success" />
+                                <Eye className="w-3.5 h-3.5 text-sw-success shrink-0" />
                                 Real-time Map Viewport
                             </span>
-                            <span className="text-[10px] text-sw-gray-400 font-bold bg-sw-gray-50 px-2 py-0.5 rounded border border-sw-gray-100">
-                                Lat: 15.104 | Lng: 120.7
-                            </span>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    onClick={() => setMobileTab('controls')}
+                                    className="lg:hidden text-[11px] font-bold text-sw-primary bg-sw-primary/10 hover:bg-sw-primary/20 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                                >
+                                    <Sliders className="w-3 h-3" />
+                                    Configure Layers
+                                </button>
+                                <span className="text-[10px] text-sw-gray-400 font-bold bg-sw-gray-50 dark:bg-white/5 px-2 py-0.5 rounded border border-sw-gray-100 dark:border-white/10">
+                                    15.104°N, 120.7°E
+                                </span>
+                            </div>
                         </div>
 
                         {/* Interactive Leaflet Map Wrapper */}
-                        <div className="flex-1 min-h-[500px] md:min-h-[600px] relative">
+                        <div className="flex-1 min-h-[460px] sm:min-h-[520px] md:min-h-[600px] relative rounded-xl overflow-hidden">
                             <GeospatialMap
                                 layer={rasterLayer}
                                 opacity={layerOpacity}
@@ -496,7 +545,7 @@ export default function GeospatialMapPage() {
                         </div>
 
                         {/* Information Disclaimer */}
-                        <div className="mt-3 flex gap-2 items-start text-[10px] text-sw-gray-400 leading-normal border-t border-sw-gray-100 pt-3">
+                        <div className="mt-3 flex gap-2 items-start text-[10px] text-sw-gray-400 leading-normal border-t border-sw-gray-100 dark:border-sw-gray-800 pt-3">
                             <Info className="w-3.5 h-3.5 text-sw-primary shrink-0 mt-0.5" />
                             <span>
                                 Dynamic Earth Engine raster layers stream live. Telemetry checkpoints are fetched from eBird hotspots and surrounding buffer limits. High-risk telemetry layers (Neon Hotspot Heatmap) are overlayable for visual analysis.

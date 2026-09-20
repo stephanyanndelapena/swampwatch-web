@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, BarChart2, Map as MapIcon, Bird, Settings, LogOut, Sun, Moon, Activity } from 'lucide-react';
+import { LayoutDashboard, BarChart2, Map as MapIcon, Bird, Settings, LogOut, Sun, Moon, Activity, X } from 'lucide-react';
 import { createClient } from '@/app/lib/supabase/client';
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
@@ -17,7 +17,12 @@ const MENU_ITEMS = [
     { name: 'Settings', href: '/settings', icon: Settings },
 ];
 
-export default function Sidebar() {
+interface SidebarProps {
+    mobileOpen?: boolean;
+    onCloseMobile?: () => void;
+}
+
+export default function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
     const pathname = usePathname();
     const [userName, setUserName] = useState<string>('Loading...');
     const [userEmail, setUserEmail] = useState<string>('');
@@ -122,71 +127,100 @@ export default function Sidebar() {
     };
 
     return (
-        <aside className="w-64 h-screen bg-white border-r border-sw-gray-200 flex flex-col fixed left-0 top-0">
-            <div className="px-6 py-4 border-b border-sw-gray-100 flex items-center gap-4">
-                <div className="w-16 h-20 flex-shrink-0">
-                    <Image
-                        src={logoImg}
-                        alt="SwampWatch Logo"
-                        className="w-full h-full object-contain"
-                        priority
-                    />
-                </div>
-                <div className="flex flex-col justify-center">
-                    <h1 className="font-extrabold text-[#7B0000] dark:text-[#ffffff] leading-none text-1xl tracking-tight">SwampWatch</h1>
-                    <p className="text-[10px] font-bold text-sw-gray-500 tracking-[0.16em] mt-1.5 uppercase leading-none">CANDABA SWAMP</p>
-                </div>
-            </div>
+        <>
+            {/* Mobile Backdrop */}
+            {mobileOpen && (
+                <div
+                    className="fixed inset-0 bg-black/50 backdrop-blur-xs z-40 lg:hidden transition-opacity duration-300"
+                    onClick={onCloseMobile}
+                />
+            )}
 
-            {/* Navigation */}
-            <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
-                {MENU_ITEMS.map((item) => {
-                    const isActive = pathname?.startsWith(item.href) || (pathname === '/dashboard' && item.href === '/dashboard');
-                    return (
-                        <Link
-                            key={item.name}
-                            href={item.href}
-                            className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${isActive
-                                ? 'bg-sw-primary/10 text-sw-primary'
-                                : 'text-sw-gray-600 hover:bg-sw-gray-50 hover:text-sw-gray-900'
-                                }`}
-                        >
-                            <item.icon className={`w-5 h-5 ${isActive ? 'text-sw-primary' : 'text-sw-gray-400'}`} />
-                            {item.name}
-                        </Link>
-                    );
-                })}
-            </nav>
+            <aside
+                className={`w-64 h-screen bg-white dark:bg-[#1a1e26] border-r border-sw-gray-200 dark:border-white/10 flex flex-col fixed left-0 top-0 z-50 transition-transform duration-300 ${
+                    mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
+                }`}
+            >
+                <div className="px-6 py-4 border-b border-sw-gray-100 dark:border-white/10 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 flex-shrink-0 relative">
+                            <Image
+                                src={logoImg}
+                                alt="SwampWatch Logo"
+                                className="w-full h-full object-contain"
+                                priority
+                            />
+                        </div>
+                        <div className="flex flex-col justify-center">
+                            <h1
+                                className="font-extrabold text-brand-title leading-none text-base tracking-tight transition-colors"
+                                style={{ color: isDark ? '#ffffff' : undefined }}
+                            >
+                                SwampWatch
+                            </h1>
+                            <p className="text-[9px] font-bold text-sw-gray-500 dark:text-sw-gray-400 tracking-[0.16em] mt-1 uppercase leading-none">CANDABA SWAMP</p>
+                        </div>
+                    </div>
+                    {/* Mobile Close Button */}
+                    <button
+                        onClick={onCloseMobile}
+                        className="lg:hidden p-1.5 rounded-lg text-sw-gray-500 hover:text-sw-gray-900 dark:hover:text-white hover:bg-sw-gray-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                        aria-label="Close Sidebar"
+                    >
+                        <X className="w-5 h-5" />
+                    </button>
+                </div>
+
+                {/* Navigation */}
+                <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+                    {MENU_ITEMS.map((item) => {
+                        const isActive = pathname?.startsWith(item.href) || (pathname === '/dashboard' && item.href === '/dashboard');
+                        return (
+                            <Link
+                                key={item.name}
+                                href={item.href}
+                                onClick={() => onCloseMobile?.()}
+                                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors ${isActive
+                                    ? 'bg-sw-primary/10 text-sw-primary dark:bg-sw-primary/20 dark:text-red-300 border border-sw-primary/20 font-bold'
+                                    : 'text-sw-gray-600 dark:text-sw-gray-300 hover:bg-sw-gray-50 dark:hover:bg-white/5 hover:text-sw-gray-900 dark:hover:text-white'
+                                    }`}
+                            >
+                                <item.icon className={`w-5 h-5 ${isActive ? 'text-sw-primary dark:text-red-300' : 'text-sw-gray-400 dark:text-sw-gray-400'}`} />
+                                {item.name}
+                            </Link>
+                        );
+                    })}
+                </nav>
 
             {/* Quota Panel */}
             {quota && (
-                <div className="mx-4 my-2 p-3.5 bg-sw-gray-50/50 dark:bg-sw-gray-100/10 border border-sw-gray-150 dark:border-sw-gray-200/10 rounded-xl space-y-2">
-                    <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider text-sw-gray-500">
+                <div className="mx-4 my-2 p-3.5 bg-sw-gray-50/50 dark:bg-white/5 border border-sw-gray-150 dark:border-white/10 rounded-xl space-y-2">
+                    <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider text-sw-gray-500 dark:text-sw-gray-400">
                         <span className="flex items-center gap-1.5">
                             <Activity className="w-3.5 h-3.5 text-sw-primary animate-pulse" />
                             AI API Quota
                         </span>
-                        <span className="text-sw-gray-700 dark:text-sw-gray-300">{quota.used} / {quota.limit}</span>
+                        <span className="text-sw-gray-700 dark:text-sw-gray-200">{quota.used} / {quota.limit}</span>
                     </div>
-                    <div className="w-full bg-sw-gray-200 dark:bg-sw-gray-700 h-1.5 rounded-full overflow-hidden">
+                    <div className="w-full bg-sw-gray-200 dark:bg-white/10 h-1.5 rounded-full overflow-hidden">
                         <div 
                             className="bg-sw-primary h-full transition-all duration-500" 
                             style={{ width: `${Math.min(100, (quota.used / quota.limit) * 100)}%` }}
                         />
                     </div>
-                    <div className="flex justify-between items-center text-[9px] font-bold text-sw-gray-400">
+                    <div className="flex justify-between items-center text-[9px] font-bold text-sw-gray-400 dark:text-sw-gray-500">
                         <span>Daily Free Tier Limit</span>
-                        <span className="text-sw-primary">{Math.max(0, quota.limit - quota.used)} left</span>
+                        <span className="text-sw-primary dark:text-red-400">{Math.max(0, quota.limit - quota.used)} left</span>
                     </div>
                 </div>
             )}
 
             {/* Footer / User Profile */}
-            <div className="p-4 border-t border-sw-gray-100 space-y-3 relative">
+            <div className="p-4 border-t border-sw-gray-100 dark:border-white/10 space-y-3 relative">
                 {/* Night Mode Switcher Button */}
                 <button
                     onClick={toggleTheme}
-                    className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-sw-gray-150 bg-sw-gray-50/50 hover:bg-sw-gray-50 dark:border-sw-gray-200/10 dark:bg-sw-gray-100/10 dark:hover:bg-sw-gray-100/20 transition-all duration-200 text-left text-xs font-bold text-sw-gray-700 dark:text-sw-gray-300 cursor-pointer"
+                    className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-sw-gray-150 dark:border-white/10 bg-sw-gray-50/50 hover:bg-sw-gray-50 dark:bg-white/5 dark:hover:bg-white/10 transition-all duration-200 text-left text-xs font-bold text-sw-gray-700 dark:text-sw-gray-200 cursor-pointer"
                 >
                     <div className="flex items-center gap-2.5">
                         {isDark ? <Moon className="w-4 h-4 text-sw-primary" /> : <Sun className="w-4 h-4 text-sw-accent" />}
@@ -197,19 +231,19 @@ export default function Sidebar() {
                     </div>
                 </button>
                 {showProfileMenu && (
-                    <div className="absolute bottom-full left-4 mb-2 w-56 bg-white rounded-xl shadow-lg border border-sw-gray-100 overflow-hidden z-50">
-                        <div className="p-2">
+                    <div className="absolute bottom-full left-4 mb-2 w-56 bg-white dark:bg-[#242a35] rounded-xl shadow-xl border border-sw-gray-100 dark:border-white/10 overflow-hidden z-50">
+                        <div className="p-2 space-y-1">
                             <Link
                                 href="/profile"
                                 onClick={() => setShowProfileMenu(false)}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-sw-gray-700 hover:bg-sw-gray-50 rounded-lg transition-colors text-left"
+                                className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-sw-gray-700 dark:text-sw-gray-200 hover:bg-sw-gray-50 dark:hover:bg-white/10 rounded-lg transition-colors text-left"
                             >
                                 <Settings className="w-4 h-4" />
                                 Edit Profile
                             </Link>
                             <button
                                 onClick={handleLogout}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-sw-error hover:bg-red-50 rounded-lg transition-colors text-left"
+                                className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-sw-error hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-colors text-left cursor-pointer"
                             >
                                 <LogOut className="w-4 h-4" />
                                 Sign Out
@@ -220,28 +254,29 @@ export default function Sidebar() {
 
                 <button
                     onClick={() => setShowProfileMenu(!showProfileMenu)}
-                    className="w-full flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-sw-gray-50 transition-colors text-left"
+                    className="w-full flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-sw-gray-50 dark:hover:bg-white/5 transition-colors text-left cursor-pointer"
                 >
                     <div className="w-9 h-9 rounded-full bg-sw-primary/20 flex items-center justify-center text-sw-primary font-bold shrink-0">
                         {userName.charAt(0).toUpperCase()}
                     </div>
                     <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0 justify-between">
-                            <p className="text-sm font-semibold text-sw-gray-900 truncate flex-1 min-w-0">{userName}</p>
+                            <p className="text-sm font-semibold text-sw-gray-900 dark:text-white truncate flex-1 min-w-0">{userName}</p>
                             {userRole === 'admin' ? (
-                                <span className="bg-sw-primary/10 text-sw-primary text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
+                                <span className="bg-sw-primary/10 text-sw-primary dark:bg-sw-primary/20 dark:text-red-300 text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
                                     Admin
                                 </span>
                             ) : userRole === 'user' ? (
-                                <span className="bg-sw-gray-100 text-sw-gray-600 text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
+                                <span className="bg-sw-gray-100 dark:bg-white/10 text-sw-gray-600 dark:text-sw-gray-300 text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
                                     User
                                 </span>
                             ) : null}
                         </div>
-                        <p className="text-xs text-sw-gray-500 truncate">{userEmail}</p>
+                        <p className="text-xs text-sw-gray-500 dark:text-sw-gray-400 truncate">{userEmail}</p>
                     </div>
                 </button>
             </div>
         </aside>
+        </>
     );
 }

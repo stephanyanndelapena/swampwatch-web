@@ -200,21 +200,21 @@ export default function SettingsPage() {
             </div>
 
             {/* Dashboard Container */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
 
                 {/* 1. Navigation Sidebar */}
-                <div className="lg:col-span-4 bg-white rounded-2xl border border-sw-gray-150 p-5 shadow-sm space-y-2">
-                    <div className="px-3 pb-3 border-b border-sw-gray-100 flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-sw-primary/10 flex items-center justify-center font-bold text-sw-primary">
+                <div className="lg:col-span-4 bg-white dark:bg-[#1a1e26] rounded-2xl border border-sw-gray-150 dark:border-white/10 p-4 sm:p-5 shadow-sm space-y-2">
+                    <div className="hidden lg:flex px-3 pb-3 border-b border-sw-gray-100 dark:border-white/10 items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-sw-primary/10 flex items-center justify-center font-bold text-sw-primary shrink-0">
                             {userName.charAt(0).toUpperCase()}
                         </div>
                         <div className="text-left min-w-0">
-                            <span className="text-sm font-bold text-sw-gray-800 block truncate">{userName}</span>
+                            <span className="text-sm font-bold text-sw-gray-800 dark:text-white block truncate">{userName}</span>
                             <span className="text-[10px] text-sw-gray-400 block truncate">{userEmail}</span>
                         </div>
                     </div>
 
-                    <nav className="space-y-1.5 pt-3">
+                    <nav className="flex lg:block overflow-x-auto no-scrollbar gap-2 lg:gap-0 lg:space-y-1.5 pt-1 lg:pt-3">
                         {[
                             { id: 'profile', name: 'Profile & Security', icon: User, desc: 'Manage your name and password' },
                             { id: 'ai', name: 'AyupTrack AI Settings', icon: Cpu, desc: 'Gemini model and cropping criteria' },
@@ -228,15 +228,15 @@ export default function SettingsPage() {
                                 <button
                                     key={tab.id}
                                     onClick={() => setActiveTab(tab.id as ActiveTab)}
-                                    className={`w-full flex items-start gap-3.5 px-4 py-3 rounded-xl transition-all duration-200 text-left ${isActive
-                                            ? 'bg-sw-primary/10 border-l-4 border-sw-primary text-sw-primary font-bold shadow-sm'
-                                            : 'text-sw-gray-600 hover:bg-sw-gray-50/70 hover:text-sw-gray-900'
+                                    className={`whitespace-nowrap lg:whitespace-normal shrink-0 lg:shrink flex items-center lg:items-start gap-2.5 lg:gap-3.5 px-3.5 lg:px-4 py-2.5 lg:py-3 rounded-xl transition-all duration-200 text-left ${isActive
+                                            ? 'bg-sw-primary/10 border-b-2 lg:border-b-0 lg:border-l-4 border-sw-primary text-sw-primary dark:text-red-300 font-bold shadow-sm'
+                                            : 'text-sw-gray-600 dark:text-sw-gray-400 hover:bg-sw-gray-50/70 dark:hover:bg-white/5 hover:text-sw-gray-900 dark:hover:text-white'
                                         }`}
                                 >
-                                    <Icon className={`w-5 h-5 shrink-0 mt-0.5 ${isActive ? 'text-sw-primary' : 'text-sw-gray-450'}`} />
+                                    <Icon className={`w-4 h-4 lg:w-5 lg:h-5 shrink-0 ${isActive ? 'text-sw-primary dark:text-red-300' : 'text-sw-gray-400'}`} />
                                     <div className="min-w-0">
                                         <span className="text-xs font-bold block">{tab.name}</span>
-                                        <span className="text-[10px] text-sw-gray-400 font-medium block truncate mt-0.5">{tab.desc}</span>
+                                        <span className="hidden lg:block text-[10px] text-sw-gray-400 font-medium truncate mt-0.5">{tab.desc}</span>
                                     </div>
                                 </button>
                             );
@@ -245,7 +245,7 @@ export default function SettingsPage() {
                 </div>
 
                 {/* 2. Main Content View Area */}
-                <div className="lg:col-span-8 bg-white rounded-2xl border border-sw-gray-150 p-8 shadow-sm min-h-[460px] flex flex-col justify-between">
+                <div className="lg:col-span-8 bg-white dark:bg-[#1a1e26] rounded-2xl border border-sw-gray-150 dark:border-white/10 p-4 sm:p-6 lg:p-8 shadow-sm min-h-[460px] flex flex-col justify-between">
 
                     {/* Tab Panels */}
                     <div>

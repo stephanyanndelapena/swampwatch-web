@@ -651,7 +651,7 @@ export default function AyupTrackIdentifyPage() {
                     {/* Upload Dropzone Side */}
                     <div className="lg:col-span-7 space-y-6">
                         {!token ? (
-                            <div className="bg-white dark:bg-sw-gray-900 rounded-2xl border border-sw-gray-150 dark:border-sw-gray-800 p-8 shadow-sm text-center space-y-4">
+                            <div className="bg-white dark:bg-[#1a1e26] rounded-2xl border border-sw-gray-150 dark:border-white/10 p-8 shadow-sm text-center space-y-4">
                                 <div className="w-14 h-14 bg-sw-primary/10 rounded-full flex items-center justify-center text-sw-primary mx-auto">
                                     <Bird className="w-7 h-7" />
                                 </div>
@@ -671,7 +671,7 @@ export default function AyupTrackIdentifyPage() {
                                     </Link>
                                     <Link
                                         href="/register"
-                                        className="flex items-center gap-1.5 px-5 py-2.5 bg-sw-gray-100 dark:bg-sw-gray-800 text-sw-gray-700 dark:text-sw-gray-200 font-bold rounded-xl text-xs hover:bg-sw-gray-200 dark:hover:bg-sw-gray-700 transition-colors"
+                                        className="flex items-center gap-1.5 px-5 py-2.5 bg-sw-gray-100 dark:bg-white/10 text-sw-gray-700 dark:text-sw-gray-200 font-bold rounded-xl text-xs hover:bg-sw-gray-200 dark:hover:bg-white/15 transition-colors"
                                     >
                                         <UserPlus className="w-4 h-4" />
                                         <span>Create Account</span>
@@ -679,8 +679,8 @@ export default function AyupTrackIdentifyPage() {
                                 </div>
                             </div>
                         ) : (
-                            <div className="bg-white dark:bg-sw-gray-900 rounded-2xl border border-sw-gray-150 dark:border-sw-gray-800 p-6 shadow-sm space-y-6">
-                                <div className="border-b border-sw-gray-100 dark:border-sw-gray-800 pb-3">
+                            <div className="bg-white dark:bg-[#1a1e26] rounded-2xl border border-sw-gray-150 dark:border-white/10 p-6 shadow-sm space-y-6">
+                                <div className="border-b border-sw-gray-100 dark:border-white/10 pb-3">
                                     <h3 className="font-bold text-sw-gray-900 dark:text-white text-md tracking-tight flex items-center gap-2">
                                         <Upload className="w-4.5 h-4.5 text-sw-primary" />
                                         Upload Bird Photo
