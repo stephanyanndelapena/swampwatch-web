@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { MapContainer, TileLayer, Polygon, Marker, Popup, Circle, LayerGroup, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Polygon, Marker, Popup, Circle, LayerGroup, Tooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
 
@@ -67,12 +67,142 @@ if (typeof window !== 'undefined') {
     });
 }
 
-const CANDABA_POLYGON: [number, number][] = [
-    [15.16, 120.65],
-    [15.16, 120.75],
-    [15.05, 120.75],
-    [15.05, 120.65],
-    [15.16, 120.65]
+export const CANDABA_BOUNDS: [[number, number], [number, number]] = [
+    [14.96, 120.66], // Southwest coordinates
+    [15.22, 120.91]  // Northeast coordinates
+];
+export const CANDABA_CENTER: [number, number] = [15.095, 120.785];
+
+// Detailed outer perimeter boundary covering the entire Candaba Swamp / Pinac Wetland Basin
+export const CANDABA_SWAMP_BOUNDARY: [number, number][] = [
+    [15.168, 120.725],
+    [15.182, 120.742],
+    [15.191, 120.768],
+    [15.196, 120.785],
+    [15.192, 120.808],
+    [15.181, 120.835],
+    [15.169, 120.856],
+    [15.155, 120.872],
+    [15.138, 120.884],
+    [15.115, 120.888],
+    [15.092, 120.885],
+    [15.074, 120.876],
+    [15.053, 120.869],
+    [15.032, 120.858],
+    [15.012, 120.842],
+    [14.998, 120.824],
+    [14.992, 120.802],
+    [14.996, 120.778],
+    [15.008, 120.755],
+    [15.025, 120.732],
+    [15.044, 120.712],
+    [15.068, 120.698],
+    [15.092, 120.692],
+    [15.118, 120.696],
+    [15.139, 120.708],
+    [15.155, 120.718],
+    [15.168, 120.725]
+];
+
+// Internal ecological and administrative sectors within Candaba Swamp (sub-boundary divisions)
+export interface WetlandSector {
+    id: string;
+    name: string;
+    classification: string;
+    description: string;
+    polygon: [number, number][];
+}
+
+export const CANDABA_SUB_SECTORS: WetlandSector[] = [
+    {
+        id: 'central-pinac',
+        name: 'Pinac Core Bird Sanctuary',
+        classification: 'Core Protected Marshland',
+        description: 'Primary roosting and foraging basin for migratory waterbirds and endemic waterfowl.',
+        polygon: [
+            [15.080, 120.730],
+            [15.140, 120.730],
+            [15.140, 120.820],
+            [15.080, 120.820],
+            [15.080, 120.730]
+        ]
+    },
+    {
+        id: 'north-marsh',
+        name: 'North Marsh & Cabiao Floodplain',
+        classification: 'Upper Wetland Catchment',
+        description: 'Seasonal flood retention basin & wetland-agricultural transition corridor.',
+        polygon: [
+            [15.140, 120.730],
+            [15.168, 120.725],
+            [15.182, 120.742],
+            [15.191, 120.768],
+            [15.196, 120.785],
+            [15.192, 120.808],
+            [15.181, 120.835],
+            [15.169, 120.856],
+            [15.140, 120.820],
+            [15.140, 120.730]
+        ]
+    },
+    {
+        id: 'east-pinac',
+        name: 'East Pinac & Maasim River Buffer',
+        classification: 'Eastern Lowland Siltation Zone',
+        description: 'Natural siltation traps, freshwater marshes, and eastern avian feeding flats.',
+        polygon: [
+            [15.080, 120.820],
+            [15.140, 120.820],
+            [15.169, 120.856],
+            [15.155, 120.872],
+            [15.138, 120.884],
+            [15.115, 120.888],
+            [15.092, 120.885],
+            [15.074, 120.876],
+            [15.053, 120.869],
+            [15.045, 120.820],
+            [15.080, 120.820]
+        ]
+    },
+    {
+        id: 'south-paligui',
+        name: 'South Paligui & Baliuag Floodway',
+        classification: 'Southern Drainage & Marsh Spillway',
+        description: 'Southern flood discharge channel into Pampanga River delta.',
+        polygon: [
+            [15.045, 120.730],
+            [15.080, 120.730],
+            [15.080, 120.820],
+            [15.045, 120.820],
+            [15.032, 120.858],
+            [15.012, 120.842],
+            [14.998, 120.824],
+            [14.992, 120.802],
+            [14.996, 120.778],
+            [15.008, 120.755],
+            [15.025, 120.732],
+            [15.045, 120.730]
+        ]
+    },
+    {
+        id: 'west-pampanga',
+        name: 'Poblacion - Pampanga Riverine Belt',
+        classification: 'Riverine Embankment Zone',
+        description: 'Western dyke perimeter, aquaculture ponds, and community conservation areas.',
+        polygon: [
+            [15.045, 120.730],
+            [15.080, 120.730],
+            [15.140, 120.730],
+            [15.168, 120.725],
+            [15.155, 120.718],
+            [15.139, 120.708],
+            [15.118, 120.696],
+            [15.092, 120.692],
+            [15.068, 120.698],
+            [15.044, 120.712],
+            [15.045, 120.730]
+        ]
+    }
 ];
 
 function AutoFitBounds({ pins }: { pins: UnifiedPin[] }) {
@@ -90,19 +220,28 @@ function AutoFitBounds({ pins }: { pins: UnifiedPin[] }) {
         }
 
         if (pins && pins.length > 0 && !hasFitRef.current) {
-            const validPins = pins.filter(p => typeof p.lat === 'number' && !isNaN(p.lat) && typeof p.lng === 'number' && !isNaN(p.lng));
-            if (validPins.length === 0) return;
+            const validPins = pins.filter(p => 
+                typeof p.lat === 'number' && !isNaN(p.lat) && 
+                typeof p.lng === 'number' && !isNaN(p.lng) &&
+                p.lat >= 14.96 && p.lat <= 15.22 &&
+                p.lng >= 120.66 && p.lng <= 120.91
+            );
 
             const timer = setTimeout(() => {
                 try {
                     const container = map.getContainer();
                     if (!container || !container.parentElement) return;
 
-                    const bounds = L.latLngBounds(validPins.map(p => [p.lat, p.lng]));
-                    if (bounds.isValid()) {
-                        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 13, animate: false });
-                        hasFitRef.current = true;
+                    if (validPins.length > 0) {
+                        const bounds = L.latLngBounds(validPins.map(p => [p.lat, p.lng]));
+                        if (bounds.isValid()) {
+                            map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14, animate: false });
+                            hasFitRef.current = true;
+                            return;
+                        }
                     }
+                    map.setView(CANDABA_CENTER, 12.5, { animate: false });
+                    hasFitRef.current = true;
                 } catch (err) {
                     console.warn("AutoFitBounds caught error:", err);
                 }
@@ -200,8 +339,12 @@ export default function GeospatialMap({
             )}
 
             <MapContainer
-                center={[15.104, 120.7]}
-                zoom={12}
+                center={CANDABA_CENTER}
+                zoom={13}
+                minZoom={12}
+                maxZoom={18}
+                maxBounds={CANDABA_BOUNDS}
+                maxBoundsViscosity={1.0}
                 scrollWheelZoom={true}
                 style={{ width: '100%', height: '100%', minHeight: '500px', zIndex: 1 }}
                 attributionControl={false}
@@ -215,18 +358,51 @@ export default function GeospatialMap({
                     maxZoom={19}
                 />
 
-                {/* Candaba Swamp Boundary Polygon */}
+                {/* Candaba Swamp Outer Geographic Boundary & Sub-sector Divisions (Red Contour Line) */}
                 {showBoundary && (
-                    <Polygon
-                        positions={CANDABA_POLYGON}
-                        pathOptions={{
-                            color: '#2563EB',
-                            weight: 2,
-                            fillOpacity: 0.05,
-                            fillColor: '#2563EB',
-                            dashArray: '6, 6'
-                        }}
-                    />
+                    <LayerGroup>
+                        {/* Internal Sub-sector Divisions */}
+                        {CANDABA_SUB_SECTORS.map((sector) => (
+                            <Polygon
+                                key={sector.id}
+                                positions={sector.polygon}
+                                pathOptions={{
+                                    color: '#475569',
+                                    weight: 1.2,
+                                    fillOpacity: 0.03,
+                                    fillColor: '#3B82F6',
+                                    dashArray: '4, 4'
+                                }}
+                            >
+                                <Tooltip sticky direction="top">
+                                    <div className="font-sans text-xs p-1">
+                                        <p className="font-bold text-sw-gray-900 m-0">{sector.name}</p>
+                                        <p className="text-[10px] text-blue-600 font-semibold m-0">{sector.classification}</p>
+                                        <p className="text-[9px] text-sw-gray-500 m-0 mt-0.5 max-w-[200px] leading-tight">{sector.description}</p>
+                                    </div>
+                                </Tooltip>
+                            </Polygon>
+                        ))}
+
+                        {/* Outer Red Perimeter Boundary Line */}
+                        <Polygon
+                            positions={CANDABA_SWAMP_BOUNDARY}
+                            pathOptions={{
+                                color: '#DC2626',
+                                weight: 3,
+                                opacity: 0.95,
+                                fillOpacity: 0.02,
+                                fillColor: '#DC2626'
+                            }}
+                        >
+                            <Tooltip sticky direction="top">
+                                <div className="font-sans text-xs p-1">
+                                    <p className="font-bold text-red-600 m-0">Candaba Swamp Wetland Basin</p>
+                                    <p className="text-[10px] text-sw-gray-600 m-0">Important Bird Area (IBA PH006) · 32,000 ha</p>
+                                </div>
+                            </Tooltip>
+                        </Polygon>
+                    </LayerGroup>
                 )}
 
                 {/* Earth Engine Overlay */}

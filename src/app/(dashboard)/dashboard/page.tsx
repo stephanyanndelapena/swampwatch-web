@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import useSWR from 'swr';
 import { useState, useEffect, useMemo } from 'react';
-import { MapPin, Bell, Leaf, Bird, AlertTriangle, TrendingUp, TrendingDown, Eye, Sliders, Layers, Radio, Activity, User as UserIcon } from 'lucide-react';
+import { MapPin, Bell, Leaf, Bird, AlertTriangle, TrendingUp, TrendingDown, Eye, Sliders, Layers, Radio, Activity, User as UserIcon, Droplets, Thermometer, ShieldAlert } from 'lucide-react';
 import { ResponsiveContainer, ComposedChart, Area } from 'recharts';
 import HealthScoreRing from '@/components/ui/HealthScoreRing';
 import SkeletonLoader from '@/components/ui/SkeletonLoader';
@@ -280,13 +280,105 @@ export default function DashboardPage() {
     const loadingObservations = !recentBirds && (token ? !dbLogs : false);
 
     // Fetch active alert zones from Supabase
-    const { data: alertZones } = useSWR<AlertZone[]>('alerts', async () => {
+    const { data: alertZones, isValidating: loadingAlertZones } = useSWR<AlertZone[]>('alerts', async () => {
         const { createClient } = await import('@/app/lib/supabase/client');
         const supabase = createClient();
         const { data, error } = await supabase.from('alert_zones').select('*').eq('is_active', true).limit(5);
         if (error) throw error;
         return data || [];
     }, { refreshInterval: 1800000 });
+
+    // ── Dynamic Environmental Alerts (Derived from live Sentinel-2 satellite indices + bird density) ──
+    const dynamicAlerts = useMemo(() => {
+        const alerts: {
+            id: string;
+            zone_name: string;
+            alert_title: string;
+            description: string;
+            severity: 'low' | 'moderate' | 'high' | 'critical';
+            icon_type: 'water' | 'heat' | 'bird' | 'veg' | 'hazard';
+            date: string;
+            timestamp: number;
+        }[] = [];
+
+        // 1. Dynamic Satellite Alerts (Sentinel-2)
+        if (envData) {
+            // Water Index (NDWI) — High water / flood risk
+            if (envData.ndwi >= 0.40) {
+                alerts.push({
+                    id: `sat-water-${envData.image_date}`,
+                    zone_name: 'Candaba Wetland Basin (All Sectors)',
+                    alert_title: 'Elevated Water Extent / Flood Inundation',
+                    description: `Sentinel-2 NDWI is ${envData.ndwi.toFixed(2)} (${envData.ndwi_change >= 0 ? '+' : ''}${envData.ndwi_change.toFixed(1)}%). Significant water coverage detected across low-lying flood retention basins.`,
+                    severity: envData.ndwi >= 0.50 ? 'high' : 'moderate',
+                    icon_type: 'water',
+                    date: envData.image_date,
+                    timestamp: 9999999999998
+                });
+            } else if (envData.ndwi <= -0.10) {
+                alerts.push({
+                    id: `sat-drought-${envData.image_date}`,
+                    zone_name: 'Core Marshland & Mudflats',
+                    alert_title: 'Dry Season Low Moisture Warning',
+                    description: `Sentinel-2 NDWI is ${envData.ndwi.toFixed(2)} (${envData.ndwi_change >= 0 ? '+' : ''}${envData.ndwi_change.toFixed(1)}%). Surface moisture levels have dropped below seasonal retention baseline.`,
+                    severity: 'moderate',
+                    icon_type: 'water',
+                    date: envData.image_date,
+                    timestamp: 9999999999998
+                });
+            }
+
+            // Surface Temperature (LST) — Thermal heat stress
+            if (envData.lst >= 30.0) {
+                alerts.push({
+                    id: `sat-heat-${envData.image_date}`,
+                    zone_name: 'Candaba Open Marsh Flats',
+                    alert_title: 'High Land Surface Temperature Alert',
+                    description: `Sentinel-2 thermal SWIR proxy is ${envData.lst.toFixed(1)}°C. Elevated solar heating detected across exposed mudflats.`,
+                    severity: envData.lst >= 35.0 ? 'high' : 'moderate',
+                    icon_type: 'heat',
+                    date: envData.image_date,
+                    timestamp: 9999999999997
+                });
+            }
+        }
+
+        // 2. Dynamic Avian Density Threat Zones (eBird / AyupTrack)
+        if (Array.isArray(unifiedPins)) {
+            const highDensityPins = unifiedPins.filter(p => p.count >= alertThreshold).slice(0, 3);
+            highDensityPins.forEach(pin => {
+                alerts.push({
+                    id: `threat-pin-${pin.id}`,
+                    zone_name: pin.location || 'Candaba Marsh Roosting Area',
+                    alert_title: `High Avian Density: ${pin.commonName}`,
+                    description: `Flock aggregation of ${pin.count} birds recorded (Threshold: ${alertThreshold}). Active feeding/roosting buffer zone.`,
+                    severity: pin.count >= alertThreshold * 2 ? 'high' : 'moderate',
+                    icon_type: 'bird',
+                    date: pin.date,
+                    timestamp: new Date(pin.date).getTime()
+                });
+            });
+        }
+
+        // 3. Database Alert Zones (Custom Admin Alerts)
+        if (Array.isArray(alertZones)) {
+            alertZones.forEach(alert => {
+                const desc = alertDescriptions[alert.alert_type as string] || `Active ${alert.alert_type || 'environmental'} alert detected in this zone.`;
+                alerts.push({
+                    id: `db-alert-${alert.id}`,
+                    zone_name: alert.zone_name,
+                    alert_title: `Geospatial Hazard: ${alert.zone_name}`,
+                    description: `${desc} Severity level is ${alert.severity}.`,
+                    severity: (alert.severity as 'low' | 'moderate' | 'high' | 'critical') || 'moderate',
+                    icon_type: 'hazard',
+                    date: 'Active',
+                    timestamp: 9999999999999
+                });
+            });
+        }
+
+        return alerts;
+    }, [envData, unifiedPins, alertThreshold, alertZones]);
 
     const notifications = useMemo(() => {
         const list: NotificationItem[] = [];
@@ -297,26 +389,23 @@ export default function DashboardPage() {
                 id: `env-${envData.image_date}`,
                 type: 'env',
                 title: 'Environmental Data Updated',
-                description: `Latest Sentinel-2 imagery processed. Water Index (NDWI) is ${envData.ndwi.toFixed(2)}, Vegetation Index (NDVI) is ${envData.ndvi.toFixed(2)}, Land Surface Temp is ${envData.lst.toFixed(1)}°C.`,
+                description: `Latest Sentinel-2 imagery processed across 32k ha. Water Index (NDWI) is ${envData.ndwi.toFixed(2)}, Vegetation Index (NDVI) is ${envData.ndvi.toFixed(2)}, Land Surface Temp is ${envData.lst.toFixed(1)}°C.`,
                 date: envData.image_date,
                 timestamp: new Date(envData.image_date).getTime()
             });
         }
 
-        // 2. Geospatial Map (Alert Zones)
-        if (Array.isArray(alertZones)) {
-            alertZones.forEach(alert => {
-                const desc = alertDescriptions[alert.alert_type as string] || `Active ${alert.alert_type || 'environmental'} alert detected in this zone.`;
-                list.push({
-                    id: `alert-${alert.id}`,
-                    type: 'alert',
-                    title: `Geospatial Alert: ${alert.zone_name}`,
-                    description: `${desc} Severity level is ${alert.severity}.`,
-                    date: 'Active',
-                    timestamp: 9999999999999 // static future timestamp ensures active alerts sort at the top
-                });
+        // 2. Active Environmental & Satellite Alerts
+        dynamicAlerts.forEach(alert => {
+            list.push({
+                id: `alert-${alert.id}`,
+                type: 'alert',
+                title: alert.alert_title,
+                description: `${alert.zone_name}: ${alert.description}`,
+                date: alert.date,
+                timestamp: alert.timestamp
             });
-        }
+        });
 
         // 3. AyupTrack - eBird logs
         if (Array.isArray(recentBirds) && recentBirds.length > 0) {
@@ -346,7 +435,7 @@ export default function DashboardPage() {
         }
 
         return list;
-    }, [envData, alertZones, recentBirds, dbLogs]);
+    }, [envData, dynamicAlerts, recentBirds, dbLogs]);
 
     // Sort notifications by timestamp descending
     const sortedNotifications = [...notifications].sort((a, b) => b.timestamp - a.timestamp);
@@ -786,7 +875,7 @@ export default function DashboardPage() {
                             but we'll show static/mock since that API wasn't explicitly requested to be built yet.
                             The user said: "Fetch from Supabase alert_zones where is_active = true". 
                             We will implement a quick Supabase fetch inline here. */}
-                        <AlertsList />
+                        <AlertsList alerts={dynamicAlerts} loading={!envData && !alertZones} />
                     </div>
                 </div>
             </div>
@@ -796,19 +885,20 @@ export default function DashboardPage() {
 
 // Note: AlertZone and alertDescriptions moved to top of file to be shared with notifications feed.
 
-// Inline component to fetch alerts using SWR + Supabase
-function AlertsList() {
-    const { data, error } = useSWR<AlertZone[]>('alerts', async () => {
-        // Simple direct fetch from Supabase JS client
-        const { createClient } = await import('@/app/lib/supabase/client');
-        const supabase = createClient();
-        const { data, error } = await supabase.from('alert_zones').select('*').eq('is_active', true).limit(5);
-        if (error) throw error;
-        return data || [];
-    });
+interface DynamicAlertItem {
+    id: string;
+    zone_name: string;
+    alert_title: string;
+    description: string;
+    severity: 'low' | 'moderate' | 'high' | 'critical';
+    icon_type: 'water' | 'heat' | 'bird' | 'veg' | 'hazard';
+    date: string;
+    timestamp: number;
+}
 
-    if (error) return <div className="p-6 text-center text-sm text-sw-error">Failed to load alerts</div>;
-    if (!data) return (
+// Component to render dynamic satellite + telemetry + database alert cards
+function AlertsList({ alerts, loading }: { alerts: DynamicAlertItem[]; loading: boolean }) {
+    if (loading) return (
         <div className="p-5 space-y-4">
             {[...Array(3)].map((_, i) => (
                 <div key={i} className="flex items-center gap-3">
@@ -822,43 +912,59 @@ function AlertsList() {
         </div>
     );
 
-    if (data.length === 0) {
+    if (alerts.length === 0) {
         return (
             <div className="p-8 text-center flex flex-col items-center justify-center text-sw-gray-500">
                 <div className="w-12 h-12 bg-green-50 text-green-500 rounded-full flex items-center justify-center mb-3">
                     <Leaf className="w-6 h-6" />
                 </div>
                 <p className="text-sm font-medium text-sw-gray-900">All Clear</p>
-                <p className="text-xs mt-1">No active environmental alerts in Candaba Swamp.</p>
+                <p className="text-xs mt-1">No active environmental or ecological hazards in Candaba Swamp.</p>
             </div>
         );
     }
 
     return (
         <ul className="divide-y divide-sw-gray-100">
-            {data.map((alert) => {
+            {alerts.map((alert) => {
                 const colors: Record<string, string> = {
                     low: 'bg-green-100 text-green-700',
                     moderate: 'bg-yellow-100 text-yellow-700',
                     high: 'bg-orange-100 text-orange-700',
                     critical: 'bg-red-100 text-red-700',
                 };
-                const colorClasses = colors[alert.severity as string] || 'bg-sw-gray-100 text-sw-gray-700';
-                const desc = alertDescriptions[alert.alert_type as string] || `Active ${alert.alert_type || 'environmental'} alert detected in this zone.`;
+                const colorClasses = colors[alert.severity] || 'bg-sw-gray-100 text-sw-gray-700';
+
+                let IconComponent = AlertTriangle;
+                let iconBg = 'bg-orange-50 text-orange-500';
+                if (alert.icon_type === 'water') {
+                    IconComponent = Droplets;
+                    iconBg = alert.severity === 'high' || alert.severity === 'critical' ? 'bg-blue-100 text-blue-600' : 'bg-blue-50 text-blue-500';
+                } else if (alert.icon_type === 'heat') {
+                    IconComponent = Thermometer;
+                    iconBg = 'bg-red-50 text-red-500';
+                } else if (alert.icon_type === 'bird') {
+                    IconComponent = Bird;
+                    iconBg = 'bg-amber-50 text-amber-600';
+                } else if (alert.icon_type === 'hazard') {
+                    IconComponent = ShieldAlert;
+                    iconBg = 'bg-red-50 text-red-600';
+                }
 
                 return (
                     <li key={alert.id} className="p-4 bg-white hover:bg-sw-gray-50 transition-colors flex gap-4 items-start">
-                        <div className={`p-2 rounded-lg ${alert.severity === 'critical' ? 'bg-red-50 text-red-500' : 'bg-orange-50 text-orange-500'}`}>
-                            <AlertTriangle className="w-5 h-5" />
+                        <div className={`p-2 rounded-lg ${iconBg} shrink-0 mt-0.5`}>
+                            <IconComponent className="w-5 h-5" />
                         </div>
-                        <div className="flex-1">
-                            <div className="flex justify-between items-start mb-1">
-                                <p className="text-sm font-semibold text-sw-gray-900">{alert.zone_name}</p>
-                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide ${colorClasses}`}>
+                        <div className="flex-1 min-w-0">
+                            <div className="flex justify-between items-start mb-1 gap-2">
+                                <p className="text-sm font-bold text-sw-gray-900 leading-snug">{alert.alert_title}</p>
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide shrink-0 ${colorClasses}`}>
                                     {alert.severity}
                                 </span>
                             </div>
-                            <p className="text-xs text-sw-gray-500">{desc}</p>
+                            <p className="text-[11px] font-medium text-sw-primary mb-0.5">{alert.zone_name}</p>
+                            <p className="text-xs text-sw-gray-500 leading-relaxed">{alert.description}</p>
                         </div>
                     </li>
                 );

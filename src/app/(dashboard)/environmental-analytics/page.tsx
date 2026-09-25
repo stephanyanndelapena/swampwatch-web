@@ -53,14 +53,12 @@ export default function EnvironmentalAnalyticsPage() {
         finally { setLoadingMetrics(false); }
     }, []);
 
-    // ── Fetch real monthly timeseries from GEE (60s abort timeout) ──
-    const fetchTimeseries = useCallback(async () => {
+    // ── Fetch real monthly timeseries from GEE ──
+    const fetchTimeseries = useCallback(async (signal?: AbortSignal) => {
         setTimeseriesError(null);
         setLoadingTimeseries(true);
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 60_000);
         try {
-            const res = await fetch('/api/environmental/timeseries', { signal: controller.signal });
+            const res = await fetch('/api/environmental/timeseries', { signal });
             const data = await res.json();
             if (res.ok && Array.isArray(data)) {
                 setTimeseries(data.filter((d: MonthlyReading) => d.hasData));
@@ -69,11 +67,14 @@ export default function EnvironmentalAnalyticsPage() {
                 console.error('[timeseries] API error:', data?.error);
             }
         } catch (e: unknown) {
+            if (e instanceof Error && (e.name === 'AbortError' || e.message.includes('abort') || signal?.aborted)) {
+                // Request was intentionally aborted (e.g. unmount or timeout)
+                return;
+            }
             const msg = e instanceof Error ? e.message : 'Fetch failed';
-            setTimeseriesError(msg.includes('abort') ? 'GEE computation timed out. Click Retry.' : msg);
+            setTimeseriesError(msg);
             console.error('[timeseries] fetch error:', msg);
         } finally {
-            clearTimeout(timer);
             setLoadingTimeseries(false);
         }
     }, []);
@@ -107,6 +108,7 @@ export default function EnvironmentalAnalyticsPage() {
 
     useEffect(() => {
         Promise.resolve().then(() => setIsClient(true));
+        const controller = new AbortController();
 
         const fetchUserAndRole = async () => {
             const supabase = createClient();
@@ -128,16 +130,14 @@ export default function EnvironmentalAnalyticsPage() {
         };
 
         fetchUserAndRole();
-        const run = async () => {
-            await fetchMetrics();
+        fetchMetrics();
+        fetchTimeseries(controller.signal);
+        fetchLandCover();
+        fetchInsight();
+
+        return () => {
+            controller.abort();
         };
-        run();
-        const runTs = async () => { await fetchTimeseries(); };
-        runTs();
-        const runLc = async () => { await fetchLandCover(); };
-        runLc();
-        const runAi = async () => { await fetchInsight(); };
-        runAi();
     }, [fetchMetrics, fetchTimeseries, fetchLandCover, fetchInsight]);
 
     // ── PDF Export ──
@@ -439,12 +439,12 @@ export default function EnvironmentalAnalyticsPage() {
                     ) : timeseriesError ? (
                         <div className="h-56 flex flex-col items-center justify-center gap-3 text-sw-gray-400">
                             <p className="text-sm text-center">{timeseriesError}</p>
-                            <button onClick={fetchTimeseries} className="text-xs font-bold text-sw-primary hover:underline cursor-pointer">↩ Retry</button>
+                            <button onClick={() => fetchTimeseries()} className="text-xs font-bold text-sw-primary hover:underline cursor-pointer">↩ Retry</button>
                         </div>
                     ) : timeseries.length === 0 ? (
                         <div className="h-56 flex flex-col items-center justify-center gap-3 text-sw-gray-400">
                             <p className="text-sm">No data returned for this period.</p>
-                            <button onClick={fetchTimeseries} className="text-xs font-bold text-sw-primary hover:underline cursor-pointer">↩ Retry</button>
+                            <button onClick={() => fetchTimeseries()} className="text-xs font-bold text-sw-primary hover:underline cursor-pointer">↩ Retry</button>
                         </div>
                     ) : (
                         <div style={{ width: '100%', height: 288 }}>
@@ -482,12 +482,12 @@ export default function EnvironmentalAnalyticsPage() {
                     ) : timeseriesError ? (
                         <div className="h-56 flex flex-col items-center justify-center gap-3 text-sw-gray-400">
                             <p className="text-sm text-center">{timeseriesError}</p>
-                            <button onClick={fetchTimeseries} className="text-xs font-bold text-sw-primary hover:underline cursor-pointer">↩ Retry</button>
+                            <button onClick={() => fetchTimeseries()} className="text-xs font-bold text-sw-primary hover:underline cursor-pointer">↩ Retry</button>
                         </div>
                     ) : timeseries.length === 0 ? (
                         <div className="h-56 flex flex-col items-center justify-center gap-3 text-sw-gray-400">
                             <p className="text-sm">No data returned for this period.</p>
-                            <button onClick={fetchTimeseries} className="text-xs font-bold text-sw-primary hover:underline cursor-pointer">↩ Retry</button>
+                            <button onClick={() => fetchTimeseries()} className="text-xs font-bold text-sw-primary hover:underline cursor-pointer">↩ Retry</button>
                         </div>
                     ) : (
                         <div style={{ width: '100%', height: 288 }}>

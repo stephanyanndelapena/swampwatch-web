@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { getRecentObservations } from '@/lib/ebird/client';
-import { initializeGEE, getLatestSentinelImage, computeIndices, evaluateRegionMean, CANDABA_BBOX } from '@/lib/gee/indices';
-import ee from '@google/earthengine';
+import { initializeGEE, getLiveEnvironmentalData } from '@/lib/gee/indices';
 import fs from 'fs';
 import path from 'path';
 
@@ -69,21 +68,11 @@ export async function GET() {
 
         // 1. Fetch Environment Data
         await initializeGEE();
-        const geometry = ee.Geometry.Rectangle(CANDABA_BBOX);
-        const image = computeIndices(getLatestSentinelImage());
-        const stats = (await evaluateRegionMean(image, geometry)) as unknown as GEEStats;
-        
-        // Mock prevStats for change values to match /api/environmental logic
-        const prevStats = {
-            NDWI: (stats.NDWI || 0.1) * 0.95, 
-            NDVI: (stats.NDVI || 0.4) * 0.92, 
-            LST: (stats.LST || 30) * 1.02,   
-        };
-
-        const ndwiChange = ((stats.NDWI - prevStats.NDWI) / prevStats.NDWI) * 100;
-        const ndviChange = ((stats.NDVI - prevStats.NDVI) / prevStats.NDVI) * 100;
-        const lstChange = ((stats.LST - prevStats.LST) / prevStats.LST) * 100;
-        const imageDate = stats.image_date || new Date().toISOString().split('T')[0];
+        const envData = await getLiveEnvironmentalData();
+        const imageDate = envData.image_date;
+        const ndwiChange = envData.ndwi_change;
+        const ndviChange = envData.ndvi_change;
+        const lstChange = envData.lst_change;
 
         // 2. Fetch Biodiversity Data from Hotspot
         const birds = await getRecentObservations(15.104, 120.7, 10, 30, 50).catch(() => ([]));
@@ -97,9 +86,9 @@ export async function GET() {
         const prompt = `You are an environmental monitoring assistant for SwampWatch, analyzing the Candaba Swamp ecosystem in Pampanga, Philippines.
 
 Current satellite data from Google Earth Engine (Sentinel-2, date: ${imageDate}):
-- NDWI (Water Index): ${stats.NDWI?.toFixed(2) || 0} (change: ${ndwiChange.toFixed(1)}% from last month)
-- NDVI (Vegetation Index): ${stats.NDVI?.toFixed(2) || 0} (change: ${ndviChange.toFixed(1)}% from last month)
-- LST (Land Surface Temperature): ${stats.LST?.toFixed(1) || 0}°C (change: ${lstChange.toFixed(1)}% from last month)
+- NDWI (Water Index): ${envData.ndwi.toFixed(2)} (change: ${ndwiChange >= 0 ? '+' : ''}${ndwiChange.toFixed(1)}% from last month)
+- NDVI (Vegetation Index): ${envData.ndvi.toFixed(2)} (change: ${ndviChange >= 0 ? '+' : ''}${ndviChange.toFixed(1)}% from last month)
+- LST (Land Surface Temperature): ${envData.lst.toFixed(1)}°C (change: ${lstChange >= 0 ? '+' : ''}${lstChange.toFixed(1)}% from last month)
 
 Recently observed bird species at Candaba Swamp (from eBird, last 30 days):
 ${birdListText}
@@ -129,9 +118,9 @@ Ensure you write 3 full sentences that end with periods. Do not cut off mid-sent
             const geminiErrorMsg = geminiError instanceof Error ? geminiError.message : String(geminiError);
             console.warn('Gemini API call failed or rate limited. Falling back to local index analytics:', geminiErrorMsg);
             // Compile dynamic local analysis based on GEE indices
-            const ndwiStatus = (stats.NDWI || 0) > 0.1 ? 'healthy surface water levels' : 'declining water coverage and drier soil conditions';
-            const ndviStatus = (stats.NDVI || 0) > 0.4 ? 'vigorous vegetation health and robust canopy density' : 'reduced photosynthetic activity and crop stress';
-            const lstStatus = (stats.LST || 0) > 30 ? 'elevated land surface temperatures' : 'moderate thermal conditions';
+            const ndwiStatus = (envData.ndwi || 0) > 0.1 ? 'healthy surface water levels' : 'declining water coverage and drier soil conditions';
+            const ndviStatus = (envData.ndvi || 0) > 0.4 ? 'vigorous vegetation health and robust canopy density' : 'reduced photosynthetic activity and crop stress';
+            const lstStatus = (envData.lst || 0) > 30 ? 'elevated land surface temperatures' : 'moderate thermal conditions';
             
             text = `The Candaba Swamp currently displays ${ndwiStatus}, accompanied by ${ndviStatus}. Additionally, satellite monitoring shows ${lstStatus} across the core wetland zone. We recommend the Candaba MDRRMO and Tourism Office coordinate to monitor these indices and promote sustainable ecological protection policies.`;
         }
@@ -139,9 +128,9 @@ Ensure you write 3 full sentences that end with periods. Do not cut off mid-sent
         // 5. Return JSON
         const insightText = text;
         const basedOnData = {
-            ndwi: stats.NDWI || 0,
-            ndvi: stats.NDVI || 0,
-            lst: stats.LST || 0,
+            ndwi: envData.ndwi || 0,
+            ndvi: envData.ndvi || 0,
+            lst: envData.lst || 0,
             imageDate: imageDate,
             birdSpecies: birdSpecies
         };

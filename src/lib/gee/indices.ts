@@ -39,11 +39,46 @@ export async function initializeGEE(): Promise<void> {
     });
 }
 
-// Bounding box for Candaba Swamp: west: 120.65, south: 15.05, east: 120.75, north: 15.16
-export const CANDABA_BBOX = [120.65, 15.05, 120.75, 15.16];
+// Candaba Swamp full wetland polygon coordinates in [lng, lat] format for Earth Engine
+export const CANDABA_GEE_POLYGON = [
+    [120.725, 15.168],
+    [120.742, 15.182],
+    [120.768, 15.191],
+    [120.785, 15.196],
+    [120.808, 15.192],
+    [120.835, 15.181],
+    [120.856, 15.169],
+    [120.872, 15.155],
+    [120.884, 15.138],
+    [120.888, 15.115],
+    [120.885, 15.092],
+    [120.876, 15.074],
+    [120.869, 15.053],
+    [120.858, 15.032],
+    [120.842, 15.012],
+    [120.824, 14.998],
+    [120.802, 14.992],
+    [120.778, 14.996],
+    [120.755, 15.008],
+    [120.732, 15.025],
+    [120.712, 15.044],
+    [120.698, 15.068],
+    [120.692, 15.092],
+    [120.696, 15.118],
+    [120.708, 15.139],
+    [120.718, 15.155],
+    [120.725, 15.168]
+];
+
+// Expanded Bounding box for Candaba Swamp: west: 120.66, south: 14.99, east: 120.89, north: 15.20
+export const CANDABA_BBOX = [120.66, 14.99, 120.89, 15.20];
+
+export function getCandabaGeometry() {
+    return ee.Geometry.Polygon([CANDABA_GEE_POLYGON]);
+}
 
 export function getLatestSentinelImage() {
-    const geometry = ee.Geometry.Rectangle(CANDABA_BBOX);
+    const geometry = getCandabaGeometry();
 
     // Expand search to last 180 days and relax cloud threshold to 50% for high availability in tropical regions
     const collection = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
@@ -52,7 +87,16 @@ export function getLatestSentinelImage() {
         .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 50))
         .sort('system:time_start', false);
 
-    return collection.first().clip(geometry);
+    const firstImage = collection.first();
+    const latestDate = firstImage.get('system:time_start');
+    const cloudCover = firstImage.get('CLOUDY_PIXEL_PERCENTAGE');
+
+    // Use mosaic() so adjacent Sentinel-2 orbital swath granules are seamlessly stitched across the entire wetland basin
+    const mosaicked = collection.mosaic().clip(geometry);
+
+    return mosaicked
+        .set('system:time_start', latestDate)
+        .set('CLOUDY_PIXEL_PERCENTAGE', cloudCover);
 }
 
 export function computeIndices(image: unknown) {
@@ -74,8 +118,9 @@ export async function evaluateRegionMean(image: unknown, geometry: unknown): Pro
         const stats = img.reduceRegion({
             reducer: ee.Reducer.mean(),
             geometry: geom,
-            scale: 10,
+            scale: 20,
             maxPixels: 1e9,
+            bestEffort: true,
         });
 
         const dateString = ee.Date(img.get('system:time_start')).format('YYYY-MM-dd');
@@ -85,6 +130,107 @@ export async function evaluateRegionMean(image: unknown, geometry: unknown): Pro
         combinedDict.evaluate((result: Record<string, number | string>, error: string) => {
             if (error) reject(new Error(error));
             else resolve(result);
+        });
+    });
+}
+
+export interface LiveEnvironmentalResult {
+    ndwi: number;
+    ndvi: number;
+    lst: number;
+    ndwi_change: number;
+    ndvi_change: number;
+    lst_change: number;
+    image_date: string;
+    cloud_cover: number;
+    source: string;
+    collection: string;
+}
+
+export async function getLiveEnvironmentalData(): Promise<LiveEnvironmentalResult> {
+    const geometry = getCandabaGeometry();
+    const now = ee.Date(Date.now());
+    const thirtyDaysAgo = now.advance(-30, 'day');
+    const oneHundredTwentyDaysAgo = now.advance(-120, 'day');
+
+    // 1. Current Sentinel-2 collection (last 30 days)
+    const currentCol = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+        .filterBounds(geometry)
+        .filterDate(thirtyDaysAgo, now)
+        .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 50))
+        .sort('system:time_start', false);
+
+    // 2. Previous baseline Sentinel-2 collection (30 to 120 days ago)
+    const priorCol = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+        .filterBounds(geometry)
+        .filterDate(oneHundredTwentyDaysAgo, thirtyDaysAgo)
+        .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 50))
+        .sort('system:time_start', false);
+
+    const currentImg = computeIndices(currentCol.mosaic().clip(geometry));
+    const priorImg = computeIndices(priorCol.mosaic().clip(geometry));
+
+    // Combine current and prior stats into a single dictionary call for 100% real satellite-backed deltas
+    const currentStats = currentImg.reduceRegion({
+        reducer: ee.Reducer.mean(),
+        geometry,
+        scale: 20,
+        maxPixels: 1e9,
+        bestEffort: true,
+    });
+
+    const priorStats = priorImg.reduceRegion({
+        reducer: ee.Reducer.mean(),
+        geometry,
+        scale: 20,
+        maxPixels: 1e9,
+        bestEffort: true,
+    });
+
+    const firstImage = currentCol.first();
+    const dateString = ee.Date(firstImage.get('system:time_start')).format('YYYY-MM-dd');
+    const cloudCover = firstImage.get('CLOUDY_PIXEL_PERCENTAGE');
+
+    const combinedDict = ee.Dictionary({
+        cur_ndwi: currentStats.get('NDWI'),
+        cur_ndvi: currentStats.get('NDVI'),
+        cur_lst: currentStats.get('LST'),
+        prev_ndwi: priorStats.get('NDWI'),
+        prev_ndvi: priorStats.get('NDVI'),
+        prev_lst: priorStats.get('LST'),
+        image_date: dateString,
+        cloud_cover: cloudCover,
+    });
+
+    return new Promise((resolve, reject) => {
+        combinedDict.evaluate((res: Record<string, number | string>, error: string) => {
+            if (error) return reject(new Error(error));
+
+            const curNdwi = typeof res.cur_ndwi === 'number' ? res.cur_ndwi : 0;
+            const curNdvi = typeof res.cur_ndvi === 'number' ? res.cur_ndvi : 0;
+            const curLst = typeof res.cur_lst === 'number' ? res.cur_lst : 0;
+
+            const prevNdwi = typeof res.prev_ndwi === 'number' ? res.prev_ndwi : curNdwi;
+            const prevNdvi = typeof res.prev_ndvi === 'number' ? res.prev_ndvi : curNdvi;
+            const prevLst = typeof res.prev_lst === 'number' ? res.prev_lst : curLst;
+
+            const calcChange = (curr: number, prev: number) => {
+                if (!prev || prev === 0) return 0;
+                return ((curr - prev) / Math.abs(prev)) * 100;
+            };
+
+            resolve({
+                ndwi: Number(curNdwi.toFixed(2)),
+                ndvi: Number(curNdvi.toFixed(2)),
+                lst: Number(curLst.toFixed(1)),
+                ndwi_change: Number(calcChange(curNdwi, prevNdwi).toFixed(1)),
+                ndvi_change: Number(calcChange(curNdvi, prevNdvi).toFixed(1)),
+                lst_change: Number(calcChange(curLst, prevLst).toFixed(1)),
+                image_date: String(res.image_date || new Date().toISOString().split('T')[0]),
+                cloud_cover: typeof res.cloud_cover === 'number' ? Math.round(res.cloud_cover) : 0,
+                source: 'Sentinel-2/GEE',
+                collection: 'COPERNICUS/S2_SR_HARMONIZED'
+            });
         });
     });
 }
@@ -112,7 +258,7 @@ function maskS2Clouds(image: ReturnType<typeof ee.Image>) {
 }
 
 export async function getMonthlyTimeseries(): Promise<MonthlyReading[]> {
-    const geometry = ee.Geometry.Rectangle(CANDABA_BBOX);
+    const geometry = getCandabaGeometry();
     const now = ee.Date(Date.now());
 
     // Offsets: [11, 10, ..., 0] months ago — oldest first so chart reads left→right
@@ -219,7 +365,7 @@ const DW_CLASS_META: { label: number; name: string; color: string }[] = [
 ];
 
 export async function getLandCoverDistribution(): Promise<LandCoverClass[]> {
-    const geometry = ee.Geometry.Rectangle(CANDABA_BBOX);
+    const geometry = getCandabaGeometry();
     const now = ee.Date(Date.now());
     const oneYearAgo = now.advance(-1, 'year');
 

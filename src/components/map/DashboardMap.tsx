@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { MapContainer, TileLayer, LayersControl, Polygon, Marker, Popup } from 'react-leaflet';
+import { MapContainer, TileLayer, LayersControl, Polygon, Marker, Popup, LayerGroup, Tooltip } from 'react-leaflet';
 import L from 'leaflet';
 import { BirdObservation } from '@/lib/ebird/client';
+import { CANDABA_BOUNDS, CANDABA_CENTER, CANDABA_SWAMP_BOUNDARY, CANDABA_SUB_SECTORS } from './GeospatialMap';
 
-interface DashboardMapProps {
-    layer: 'ndwi' | 'ndvi' | 'lst' | 'none';
+export interface DashboardMapProps {
+    layer: 'truecolor' | 'ndwi' | 'ndvi' | 'lst' | 'none';
     opacity: number;
     showBoundary: boolean;
     recentBirds: BirdObservation[];
@@ -22,14 +23,6 @@ const DefaultIcon = L.icon({
     iconAnchor: [12, 41],
 });
 L.Marker.prototype.options.icon = DefaultIcon;
-
-const CANDABA_POLYGON: [number, number][] = [
-    [15.16, 120.65],
-    [15.16, 120.75],
-    [15.05, 120.75],
-    [15.05, 120.65],
-    [15.16, 120.65]
-];
 
 export default function DashboardMap({ layer, opacity, showBoundary, recentBirds, imageDate }: DashboardMapProps) {
     const [tileUrl, setTileUrl] = useState<string | null>(null);
@@ -83,8 +76,12 @@ export default function DashboardMap({ layer, opacity, showBoundary, recentBirds
             )}
 
             <MapContainer 
-                center={[15.104, 120.7]} 
-                zoom={12} 
+                center={CANDABA_CENTER} 
+                zoom={12.5} 
+                minZoom={12}
+                maxZoom={18}
+                maxBounds={CANDABA_BOUNDS}
+                maxBoundsViscosity={1.0}
                 scrollWheelZoom={false} 
                 style={{ width: '100%', height: '100%', minHeight: '420px', zIndex: 1 }}
                 attributionControl={false}
@@ -104,17 +101,48 @@ export default function DashboardMap({ layer, opacity, showBoundary, recentBirds
                     </LayersControl.BaseLayer>
                 </LayersControl>
 
-                {/* Candaba Swamp Boundary Polygon */}
+                {/* Candaba Swamp Outer Geographic Boundary & Sub-sectors */}
                 {showBoundary && (
-                    <Polygon 
-                        positions={CANDABA_POLYGON} 
-                        pathOptions={{ 
-                            color: 'blue', 
-                            weight: 2, 
-                            fillOpacity: 0, 
-                            dashArray: '5, 5' 
-                        }} 
-                    />
+                    <LayerGroup>
+                        {CANDABA_SUB_SECTORS.map((sector) => (
+                            <Polygon 
+                                key={sector.id}
+                                positions={sector.polygon} 
+                                pathOptions={{ 
+                                    color: '#475569', 
+                                    weight: 1.2, 
+                                    fillOpacity: 0.03, 
+                                    fillColor: '#3B82F6',
+                                    dashArray: '4, 4' 
+                                }} 
+                            >
+                                <Tooltip sticky direction="top">
+                                    <div className="font-sans text-xs p-1">
+                                        <p className="font-bold text-sw-gray-900 m-0">{sector.name}</p>
+                                        <p className="text-[10px] text-blue-600 font-semibold m-0">{sector.classification}</p>
+                                    </div>
+                                </Tooltip>
+                            </Polygon>
+                        ))}
+
+                        <Polygon 
+                            positions={CANDABA_SWAMP_BOUNDARY} 
+                            pathOptions={{ 
+                                color: '#DC2626', 
+                                weight: 3, 
+                                opacity: 0.95,
+                                fillOpacity: 0.02, 
+                                fillColor: '#DC2626'
+                            }} 
+                        >
+                            <Tooltip sticky direction="top">
+                                <div className="font-sans text-xs p-1">
+                                    <p className="font-bold text-red-600 m-0">Candaba Swamp Wetland Basin</p>
+                                    <p className="text-[10px] text-sw-gray-600 m-0">Important Bird Area (IBA PH006)</p>
+                                </div>
+                            </Tooltip>
+                        </Polygon>
+                    </LayerGroup>
                 )}
 
                 {/* Earth Engine Overlay */}
