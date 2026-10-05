@@ -250,9 +250,9 @@ export default function AyupTrackIdentifyPage() {
 
     // Load auth session
     useEffect(() => {
+        const supabase = createClient();
         const fetchSession = async () => {
             try {
-                const supabase = createClient();
                 const { data: { session } } = await supabase.auth.getSession();
                 if (session) {
                     setToken(session.access_token);
@@ -271,6 +271,16 @@ export default function AyupTrackIdentifyPage() {
             }
         };
         fetchSession();
+
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+            if (session?.access_token) {
+                setToken(session.access_token);
+            }
+        });
+
+        return () => {
+            subscription.unsubscribe();
+        };
     }, []);
 
     // SWR Fetching: Accepted Logs (Publicly accessible for guests & users)
@@ -370,7 +380,29 @@ export default function AyupTrackIdentifyPage() {
 
     // Run AI Classification Pipeline
     const handleIdentify = async (logToDatabase: boolean) => {
-        if (!selectedFile || !token) return;
+        if (!selectedFile) {
+            showToast('info', 'Please select or drop a bird image first.');
+            return;
+        }
+
+        let activeToken = token;
+        if (!activeToken) {
+            try {
+                const supabase = createClient();
+                const { data: { session } } = await supabase.auth.getSession();
+                if (session?.access_token) {
+                    activeToken = session.access_token;
+                    setToken(activeToken);
+                }
+            } catch (e) {
+                console.error('Session retrieval failed:', e);
+            }
+        }
+
+        if (!activeToken) {
+            showToast('error', 'Authentication required. Please sign in to analyze bird sightings.');
+            return;
+        }
 
         setProcessing(true);
         setClassificationResult(null);
@@ -384,7 +416,7 @@ export default function AyupTrackIdentifyPage() {
         try {
             const res = await fetch('/api/ayuptrack/identify', {
                 method: 'POST',
-                headers: { 'Authorization': `Bearer ${token}` },
+                headers: { 'Authorization': `Bearer ${activeToken}` },
                 body: formData
             });
 
@@ -423,7 +455,24 @@ export default function AyupTrackIdentifyPage() {
     };
 
     const handleLogExisting = async () => {
-        if (!selectedFile || !token || !classificationResult) return;
+        if (!selectedFile || !classificationResult) return;
+        
+        let activeToken = token;
+        if (!activeToken) {
+            try {
+                const supabase = createClient();
+                const { data: { session } } = await supabase.auth.getSession();
+                if (session?.access_token) {
+                    activeToken = session.access_token;
+                    setToken(activeToken);
+                }
+            } catch (e) {}
+        }
+        if (!activeToken) {
+            showToast('error', 'Authentication required.');
+            return;
+        }
+
         setProcessing(true);
 
         const formData = new FormData();
@@ -434,7 +483,7 @@ export default function AyupTrackIdentifyPage() {
         try {
             const res = await fetch('/api/ayuptrack/identify', {
                 method: 'POST',
-                headers: { 'Authorization': `Bearer ${token}` },
+                headers: { 'Authorization': `Bearer ${activeToken}` },
                 body: formData
             });
             const data = await res.json();
@@ -735,8 +784,9 @@ export default function AyupTrackIdentifyPage() {
                                 <div className="flex flex-col gap-2 pt-2">
                                     <div className="flex items-center gap-2">
                                         <button
+                                            type="button"
                                             onClick={() => handleIdentify(false)}
-                                            disabled={processing || !token}
+                                            disabled={processing}
                                             className="flex-1 bg-white border-2 border-sw-primary text-sw-primary hover:bg-sw-primary/5 font-bold py-2.5 rounded-xl shadow-sm transition-all duration-300 flex items-center justify-center gap-2 text-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                         >
                                             {processing ? (
@@ -747,8 +797,9 @@ export default function AyupTrackIdentifyPage() {
                                             {processing ? 'Scanning...' : 'Scan Only'}
                                         </button>
                                         <button
+                                            type="button"
                                             onClick={() => handleIdentify(true)}
-                                            disabled={processing || !token}
+                                            disabled={processing}
                                             className="flex-[1.5] bg-sw-primary hover:bg-sw-primary-dark text-white font-bold py-2.5 rounded-xl shadow-md transition-all duration-300 flex items-center justify-center gap-2 text-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                         >
                                             {processing ? (

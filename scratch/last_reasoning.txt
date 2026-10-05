@@ -1,26 +1,13 @@
-### Analysis of Bird Identification
+The image displays a bird with a distinctive black mask extending from the beak through the eye to the ear coverts, contrasting sharply with its white face and throat. The upperparts, including the head and back, are a light gray. The wings are black with white markings. The underparts are white, transitioning to a warm buff or yellowish-orange on the flanks and belly. The tail is long and dark, with white outer feathers that are not clearly visible in this illustration. The beak is strong and hooked, characteristic of a predatory bird.
 
-**1. Visual Characteristics (Primary Analysis):**
-The provided image is a low-resolution, motion-blurred capture of a bird in flight against a bright, overcast sky. Despite the significant lack of detail, the silhouette offers several key diagnostic clues:
-*   **Body Shape:** The bird exhibits a long, slender body with a noticeably long, pointed tail. 
-*   **Wing Structure:** The wings appear relatively long and pointed, indicative of a species adapted for sustained or agile flight.
-*   **Beak/Head:** There is a slight projection visible at the head, though fine details like bill color or exact shape are obscured by the blur.
-*   **Coloration:** The bird appears dark on the upper side, with a lighter underside visible on the wings.
+Considering the geographical context of Candaba Swamp, Philippines, and the provided list of 218 candidates, several species exhibit some similarities, but only one aligns perfectly with the visual characteristics.
 
-**2. Habitat & Environmental Context:**
-The bird is observed in flight, likely captured near the Candaba Swamp. In this region, high-flying silhouettes with long, pointed tails and agile wingbeats are frequently associated with either swifts, swallows, or certain species of birds of prey/shrikes common to open wetlands and agricultural fields.
+The presence of a prominent black mask, gray upperparts, and buff/orange underparts strongly suggests a shrike. Among the shrike species listed for the Philippines, the **Long-tailed Shrike (Lanius schach)** is a very close match. This species is known for its gray back, black mask, white underparts, and rusty or buff flanks. While the illustration shows a more uniform buffy-orange on the flanks and belly than some photographs, this can vary with age and individual. The long tail is also a key feature, which is depicted here.
 
-**3. Geographical & Taxonomical Filtering:**
-Given the long, pointed tail and the silhouette characteristic of a bird in active, maneuverable flight, I have cross-referenced the provided list of 218 species. 
-*   **Swallows (Hirundinidae):** Species like the **Barn Swallow (*Hirundo rustica*)** or **Pacific Swallow (*Hirundo javanica*)** are very common in the Philippines. The Barn Swallow specifically has a deeply forked, long tail that often appears as a pointed silhouette in flight.
-*   **Swifts:** While also likely, the silhouette shows a degree of separation between the head and body that is often more characteristic of a swallow.
-*   **Shrikes:** The **Brown Shrike (*Lanius cristatus*)** is common in this habitat, but its flight silhouette is usually stockier.
+Other shrikes on the list, such as the Brown Shrike (Lanius cristatus) and Mountain Shrike (Lanius validirostris), have different facial markings and plumage patterns. The Brown Shrike typically has a less distinct mask and browner upperparts, while the Mountain Shrike is generally darker and has different flank coloration.
 
-**4. Conclusion:**
-While the image quality is highly suboptimal (amateur field capture with motion blur), the elongated, pointed tail and the overall graceful, slender silhouette are most consistent with a swallow species. Among the local candidates, the **Barn Swallow (*Hirundo rustica*)** is the most probable match due to its frequent presence in the Candaba area and its distinct flight profile, where the outer tail feathers create a sharp, pointed look.
+The bird is perched on a thin twig, suggesting an open or semi-open habitat, which is consistent with the known habitat of the Long-tailed Shrike, often found in grasslands, agricultural areas, and open woodlands near water bodies like swamps.
 
-Due to the extreme blurring and lack of color/plumage detail, this identification remains an estimation based on flight silhouette morphology.
+The image is an illustration, which can sometimes simplify or exaggerate certain features. However, the combination of the black mask, gray back, and orangey flanks, along with the long tail, is highly indicative of the Long-tailed Shrike.
 
-**Confidence Level:** 60%
-
-Confidence Score: 60
+Confidence Score: 95

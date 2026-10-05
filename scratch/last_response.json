@@ -1,7 +1,7 @@
 {
     "isBird": true,
-    "commonName": "Barn Swallow",
-    "scientificName": "Hirundo rustica",
-    "confidence": 0.6,
-    "description": "The Barn Swallow is a highly agile aerial insectivore characterized by its long, pointed wings and deeply forked, streaming tail. Commonly found in open wetlands and agricultural fields, they perform graceful, maneuverable flight patterns to capture insects on the wing."
+    "commonName": "Long-tailed Shrike",
+    "scientificName": "Lanius schach",
+    "confidence": 95.0,
+    "description": "The Long-tailed Shrike is commonly found in open or semi-open habitats like grasslands, agricultural areas, and woodlands, often near water bodies. This species is identifiable by its prominent black mask, gray upperparts, and rusty or buff flanks, typically perching on exposed twigs."
 }
