@@ -35,6 +35,63 @@ const getSightingNoteAndDescription = (fullDescription: string) => {
     return { note: null, description: fullDescription || '' };
 };
 
+async function compressImageIfNeeded(file: File, maxDimension = 1600, quality = 0.85): Promise<File> {
+    if (!file.type.startsWith('image/')) return file;
+    return new Promise((resolve) => {
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        img.onload = () => {
+            URL.revokeObjectURL(objectUrl);
+            let { width, height } = img;
+            
+            if (width <= maxDimension && height <= maxDimension && file.size < 2 * 1024 * 1024) {
+                resolve(file);
+                return;
+            }
+
+            if (width > maxDimension || height > maxDimension) {
+                if (width > height) {
+                    height = Math.round((height * maxDimension) / width);
+                    width = maxDimension;
+                } else {
+                    width = Math.round((width * maxDimension) / height);
+                    height = maxDimension;
+                }
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+                resolve(file);
+                return;
+            }
+            ctx.drawImage(img, 0, 0, width, height);
+            canvas.toBlob(
+                (blob) => {
+                    if (!blob) {
+                        resolve(file);
+                        return;
+                    }
+                    const compressedFile = new File([blob], file.name.replace(/\.[^/.]+$/, "") + ".jpg", {
+                        type: 'image/jpeg',
+                        lastModified: Date.now()
+                    });
+                    resolve(compressedFile);
+                },
+                'image/jpeg',
+                quality
+            );
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            resolve(file);
+        };
+        img.src = objectUrl;
+    });
+}
+
 interface IdentificationLog {
     id: string;
     user_id: string;
@@ -407,8 +464,9 @@ export default function AyupTrackIdentifyPage() {
         setProcessing(true);
         setClassificationResult(null);
 
+        const uploadFile = await compressImageIfNeeded(selectedFile);
         const formData = new FormData();
-        formData.append('file', selectedFile);
+        formData.append('file', uploadFile);
         formData.append('logToDatabase', String(logToDatabase));
         if (latitude !== null) formData.append('latitude', String(latitude));
         if (longitude !== null) formData.append('longitude', String(longitude));
@@ -475,8 +533,9 @@ export default function AyupTrackIdentifyPage() {
 
         setProcessing(true);
 
+        const uploadFile = await compressImageIfNeeded(selectedFile);
         const formData = new FormData();
-        formData.append('file', selectedFile);
+        formData.append('file', uploadFile);
         formData.append('action', 'log_existing');
         formData.append('logData', JSON.stringify(classificationResult));
 
@@ -513,8 +572,9 @@ export default function AyupTrackIdentifyPage() {
         if (logId.startsWith('scan-only-')) {
             if (!selectedFile || !classificationResult) return;
             setProcessing(true);
+            const uploadFile = await compressImageIfNeeded(selectedFile);
             const formData = new FormData();
-            formData.append('file', selectedFile);
+            formData.append('file', uploadFile);
             formData.append('action', 'flag_existing');
             formData.append('logData', JSON.stringify(classificationResult));
 

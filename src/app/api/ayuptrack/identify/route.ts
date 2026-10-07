@@ -4,6 +4,9 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import sharp from 'sharp';
 import candabaBirds from './candaba_birds.json';
 
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
 const apiKey = process.env.GEMINI_API_KEY || '';
 const genAI = new GoogleGenerativeAI(apiKey);
 
@@ -25,7 +28,7 @@ async function resolveVocalAudio(scientificName: string): Promise<string | null>
         const endpoint = `https://xeno-canto.org/api/3/recordings?query=${encodeURIComponent(query)}&key=${xcApiKey}&per_page=10`;
         try {
             console.log(`[Audio] Querying Xeno-Canto v3 for '${query}'...`);
-            const apiResponse = await fetch(endpoint);
+            const apiResponse = await fetch(endpoint, { signal: AbortSignal.timeout(3500) });
             if (apiResponse.ok) {
                 const data = await apiResponse.json();
                 if (data.recordings && data.recordings.length > 0) {
@@ -66,22 +69,6 @@ async function incrementGeminiUsage(serviceClient: any) {
     } catch (e) {
         console.error('[Gemini Usage] Supabase update error:', e);
     }
-
-    try {
-        const fs = require('fs');
-        const path = require('path');
-        const usageFilePath = path.join(process.cwd(), 'scratch', 'gemini_usage.json');
-        let count = 1;
-        if (fs.existsSync(usageFilePath)) {
-            try {
-                const data = JSON.parse(fs.readFileSync(usageFilePath, 'utf8'));
-                if (data.date === todayStr) {
-                    count = (data.count || 0) + 1;
-                }
-            } catch (err) {}
-        }
-        fs.writeFileSync(usageFilePath, JSON.stringify({ date: todayStr, count }, null, 2));
-    } catch (err) {}
 }
 
 
@@ -92,11 +79,10 @@ async function generateContentWithFailover(
     mimeTypeJson: boolean = false
 ) {
     const modelsChain = [
-        'gemini-2.5-flash',
-        'gemini-flash-latest',
-        'gemini-2.5-flash-lite',
         'gemini-2.0-flash',
-        'gemini-3.5-flash'
+        'gemini-1.5-flash',
+        'gemini-1.5-flash-8b',
+        'gemini-1.5-pro'
     ];
 
     let lastError: any = null;
@@ -107,9 +93,7 @@ async function generateContentWithFailover(
             
             const config: any = {};
             if (mimeTypeJson) {
-                if (modelName.includes('2.5') || modelName.includes('3.')) {
-                    config.generationConfig = { responseMimeType: 'application/json' };
-                }
+                config.generationConfig = { responseMimeType: 'application/json' };
             }
 
             const model = genAI.getGenerativeModel({ 
@@ -430,21 +414,10 @@ If no bird is clearly visible, return { "bbox": null }.`;
             
             if (reasoningText) {
                 success = true;
-                try {
-                    const fs = require('fs');
-                    fs.writeFileSync('scratch/last_reasoning.txt', reasoningText);
-                    fs.writeFileSync('scratch/last_uploaded.jpg', classifyBuffer);
-                } catch (fsErr) {
-                    console.error('[Classify] Failed to write logs to scratch:', fsErr);
-                }
             }
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : 'Unknown error';
             console.warn(`[Classify] Reasoning failover pipeline failed:`, msg);
-            try {
-                const fs = require('fs');
-                fs.writeFileSync('scratch/api_error.txt', `Reasoning error: ${msg}\nDate: ${new Date().toISOString()}`);
-            } catch (fsErr) {}
         }
 
         let responseText = '';
@@ -470,19 +443,9 @@ If no bird is clearly visible, return { "bbox": null }.`;
 
                 const result = await generateContentWithFailover(genAI, formatPrompt, null, true);
                 responseText = result.responseText;
-                try {
-                    const fs = require('fs');
-                    fs.writeFileSync('scratch/last_response.json', responseText);
-                } catch (fsErr) {
-                    console.error('[Classify] Failed to write response to scratch:', fsErr);
-                }
             } catch (err: unknown) {
                 const msg = err instanceof Error ? err.message : 'Unknown error';
                 console.warn(`[Classify] Formatting failover pipeline failed:`, msg);
-                try {
-                    const fs = require('fs');
-                    fs.writeFileSync('scratch/api_error.txt', `Formatting error: ${msg}\nDate: ${new Date().toISOString()}`);
-                } catch (fsErr) {}
                 success = false;
             }
         }

@@ -42,3 +42,4 @@ next-env.d.ts
 
 # caches
 .gemini_insight_cache.json
+scratch/
