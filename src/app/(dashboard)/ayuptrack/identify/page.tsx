@@ -478,7 +478,13 @@ export default function AyupTrackIdentifyPage() {
                 body: formData
             });
 
-            const data = await res.json();
+            let data: any = {};
+            try {
+                data = await res.json();
+            } catch (jsonErr) {
+                console.error('Failed to parse response JSON:', jsonErr);
+                data = { success: false, error: `Server returned status ${res.status}. Please verify Vercel environment variables.` };
+            }
 
             if (res.status === 200 && data.success) {
                 // If it was just a scan, patch the image URL to the local preview for immediate display
@@ -502,11 +508,11 @@ export default function AyupTrackIdentifyPage() {
                 setIsNonBirdModalOpen(true);
                 setClassificationResult(null);
             } else {
-                showToast('error', data.error || 'Failed to analyze the bird image.');
+                showToast('error', data.error || `Failed to analyze the bird image (Status ${res.status}).`);
             }
-        } catch (err) {
+        } catch (err: any) {
             console.error('Classification error:', err);
-            showToast('error', 'A network error occurred while running AI analysis.');
+            showToast('error', err?.message || 'A network error occurred while running AI analysis.');
         } finally {
             setProcessing(false);
         }
@@ -545,7 +551,12 @@ export default function AyupTrackIdentifyPage() {
                 headers: { 'Authorization': `Bearer ${activeToken}` },
                 body: formData
             });
-            const data = await res.json();
+            let data: any = {};
+            try {
+                data = await res.json();
+            } catch (jsonErr) {
+                data = { success: false, error: `Server returned status ${res.status}` };
+            }
             if (res.ok && data.success) {
                 setClassificationResult(data.log);
                 showToast('success', 'Bird sighting successfully logged to the public feed!');
@@ -584,7 +595,12 @@ export default function AyupTrackIdentifyPage() {
                     headers: { 'Authorization': `Bearer ${token}` },
                     body: formData
                 });
-                const data = await res.json();
+                let data: any = {};
+                try {
+                    data = await res.json();
+                } catch (jsonErr) {
+                    data = { success: false, error: `Server returned status ${res.status}` };
+                }
                 if (res.ok && data.success) {
                     showToast('success', 'Thank you! This incorrect scan has been flagged and submitted to admins.');
                     resetUpload();
