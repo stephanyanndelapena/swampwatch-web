@@ -81,10 +81,13 @@ async function generateContentWithFailover(
 
     for (const modelName of modelsChain) {
         try {
-            console.log(`[Identify AI] Trying model: ${modelName}`);
+            console.log(`[Identify AI] Invoking model: ${modelName}`);
             const model = client.getGenerativeModel({ 
                 model: modelName,
-                generationConfig: { responseMimeType: 'application/json' }
+                generationConfig: { 
+                    responseMimeType: 'application/json',
+                    temperature: 0.2
+                }
             });
             
             const contents = imagePart 
@@ -110,10 +113,7 @@ async function generateContentWithFailover(
 export async function POST(request: NextRequest) {
     try {
         const authHeader = request.headers.get('authorization');
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return NextResponse.json({ success: false, error: 'Unauthorized: Missing auth token' }, { status: 401 });
-        }
-        const token = authHeader.split(' ')[1];
+        const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
 
         const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
         const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -126,21 +126,107 @@ export async function POST(request: NextRequest) {
             }, { status: 500 });
         }
 
-        // Authenticate user with their token
-        const userClient = createClient(supabaseUrl, supabaseAnonKey, {
-            auth: { persistSession: false, autoRefreshToken: false },
-            global: { headers: { Authorization: `Bearer ${token}` } }
-        });
+        // Initialize user authentication if token present
+        let user: any = null;
+        let userClient: any = null;
 
-        const { data: { user }, error: authError } = await userClient.auth.getUser();
-        if (authError || !user) {
-            return NextResponse.json({ success: false, error: 'Unauthorized: Invalid or expired session token' }, { status: 401 });
+        if (token) {
+            userClient = createClient(supabaseUrl, supabaseAnonKey, {
+                auth: { persistSession: false, autoRefreshToken: false },
+                global: { headers: { Authorization: `Bearer ${token}` } }
+            });
+            const { data: userData } = await userClient.auth.getUser();
+            user = userData?.user || null;
         }
 
-        // Create service client to execute database/storage writes (fallback gracefully if service key is missing)
         const serviceClient = supabaseServiceKey 
             ? createClient(supabaseUrl, supabaseServiceKey, { auth: { persistSession: false, autoRefreshToken: false } })
-            : userClient;
+            : (userClient || createClient(supabaseUrl, supabaseAnonKey));
+
+        const contentType = request.headers.get('content-type') || '';
+
+        // ─────────────────────────────────────────────────────────────────────────
+        // Pathway A: Direct JSON Ingestion (Mobile Dispatch or Web API Sync)
+        // ─────────────────────────────────────────────────────────────────────────
+        if (contentType.includes('application/json')) {
+            const body = await request.json();
+            const {
+                user_id,
+                user_name,
+                image_url,
+                common_name,
+                scientific_name,
+                confidence,
+                description,
+                status,
+                latitude,
+                longitude,
+                vocal_url,
+                audio_url,
+                count
+            } = body;
+
+            if (!common_name || !scientific_name) {
+                return NextResponse.json({ success: false, error: 'Bad Request: Missing common_name or scientific_name' }, { status: 400 });
+            }
+
+            const payload = {
+                user_id: user_id || user?.id || null,
+                user_name: user_name || user?.user_metadata?.full_name || 'AyupTrack Ranger',
+                image_url: image_url || '',
+                common_name,
+                scientific_name,
+                confidence: Number(confidence) || 90.0,
+                description: description || '',
+                status: status || 'accepted',
+                latitude: latitude ? Number(latitude) : null,
+                longitude: longitude ? Number(longitude) : null,
+                vocal_url: vocal_url || audio_url || null,
+                audio_url: audio_url || vocal_url || null
+            };
+
+            if (!payload.audio_url || !payload.vocal_url) {
+                const resolved = await resolveVocalAudio(payload.scientific_name);
+                if (resolved) {
+                    payload.audio_url = resolved;
+                    payload.vocal_url = resolved;
+                }
+            }
+
+            // Insert into primary identification_logs table
+            const { data: logRecord, error: insertError } = await serviceClient
+                .from('identification_logs')
+                .insert(payload)
+                .select()
+                .single();
+
+            if (insertError) {
+                console.error('JSON Sighting Insert Error:', insertError);
+                return NextResponse.json({ success: false, error: `Database Error: ${insertError.message}` }, { status: 500 });
+            }
+
+            // Safely attempt insertion into ayuptrack_logs if table exists
+            try {
+                await serviceClient.from('ayuptrack_logs').insert({
+                    species: payload.common_name,
+                    count: count || 1,
+                    habitat_type: 'Marshland',
+                    notes: payload.description,
+                    image_url: payload.image_url,
+                    latitude: payload.latitude,
+                    longitude: payload.longitude
+                });
+            } catch (e) {}
+
+            return NextResponse.json({ success: true, log: logRecord });
+        }
+
+        // ─────────────────────────────────────────────────────────────────────────
+        // Pathway B: Multi-part Form Data (Image Upload Scan / Log Sighting)
+        // ─────────────────────────────────────────────────────────────────────────
+        if (!token || !user) {
+            return NextResponse.json({ success: false, error: 'Unauthorized: Authentication required to analyze bird sightings.' }, { status: 401 });
+        }
 
         const formData = await request.formData();
         const file = formData.get('file') as File | null;
@@ -161,21 +247,17 @@ export async function POST(request: NextRequest) {
         const logToDatabase = formData.get('logToDatabase') === 'true';
         const action = formData.get('action');
 
-        // Handle existing log actions
+        // Handle existing log actions (e.g. from scan-only to confirm & log)
         if (action === 'log_existing' || action === 'flag_existing') {
             const logDataStr = formData.get('logData') as string | null;
             if (!logDataStr) return NextResponse.json({ success: false, error: 'Missing logData' }, { status: 400 });
 
-            // Upload to Supabase Storage
             const timestamp = Date.now();
             const uploadPath = `ayuptrack/${user.id}/${timestamp}.${fileExtension}`;
             const { error: uploadError } = await serviceClient
                 .storage
                 .from('user-reports')
-                .upload(uploadPath, buffer, {
-                    contentType: fileType,
-                    upsert: true
-                });
+                .upload(uploadPath, buffer, { contentType: fileType, upsert: true });
 
             if (uploadError) {
                 console.error('Storage Upload Error:', uploadError);
@@ -188,7 +270,6 @@ export async function POST(request: NextRequest) {
                 .createSignedUrl(uploadPath, 315360000);
 
             if (signedError || !signedData?.signedUrl) {
-                console.error('Signed URL Error:', signedError);
                 return NextResponse.json({ success: false, error: 'Failed to generate signed asset URL' }, { status: 500 });
             }
 
@@ -232,10 +313,7 @@ export async function POST(request: NextRequest) {
             const { error: uploadError } = await serviceClient
                 .storage
                 .from('user-reports')
-                .upload(uploadPath, buffer, {
-                    contentType: fileType,
-                    upsert: true
-                });
+                .upload(uploadPath, buffer, { contentType: fileType, upsert: true });
 
             if (uploadError) {
                 console.error('Storage Upload Error:', uploadError);
@@ -248,7 +326,6 @@ export async function POST(request: NextRequest) {
                 .createSignedUrl(uploadPath, 315360000);
 
             if (signedError || !signedData?.signedUrl) {
-                console.error('Signed URL Error:', signedError);
                 return NextResponse.json({ success: false, error: 'Failed to generate signed asset URL' }, { status: 500 });
             }
             uploadUrl = signedData.signedUrl;
@@ -262,29 +339,52 @@ export async function POST(request: NextRequest) {
             }, { status: 500 });
         }
 
-        const candabaListSample = candabaBirds.slice(0, 100).map(b => `- ${b}`).join('\n');
-        const identificationPrompt = `You are an expert ornithologist and avian taxonomist specializing in Philippine wetland and migratory birds.
-Identify the bird species in this image with high taxonomical accuracy.
+        // ─────────────────────────────────────────────────────────────────────────
+        // High-Accuracy 5-Layer Avian Taxonomical Classification Prompt
+        // ─────────────────────────────────────────────────────────────────────────
+        const candabaListFormatted = candabaBirds.map(b => `- ${b}`).join('\n');
+        const identificationPrompt = `You are an expert avian taxonomist and field ornithologist specializing in the avifauna of the Philippines and Southeast Asian wetlands.
+Identify the bird species in this image with maximum taxonomical accuracy.
 
-GEOGRAPHICAL CONTEXT:
-The observation was recorded in or near Candaba Swamp, Pampanga, Philippines.
-Reference list of common/verified Candaba Swamp avian species:
-${candabaListSample}
+LAYER 1: STRICT AVIAN PRESENCE CHECK (Anti-Hallucination Guard)
+- First verify if an actual bird is present in the frame.
+- If the image contains a human, domestic pet (cat, dog), mammal, vehicle, furniture, indoor room, or empty landscape without avifauna:
+  Return strictly:
+  {
+    "isBird": false,
+    "commonName": "No Bird Detected",
+    "scientificName": "None",
+    "confidence": 0.0,
+    "description": "No bird species was detected in the provided image. Please upload a clear photo of a bird."
+  }
 
-INSTRUCTIONS:
-1. Examine physical features: plumage coloration and patterning, bill/beak shape, neck length, eye-ring, facial markings, leg structure and color.
-2. If the subject is clearly a bird, set "isBird": true. Identify both its common name and scientific name.
-3. If the subject is NOT a bird (e.g. human, dog, car, building, random object, empty landscape), set "isBird": false and explain in description.
-4. Estimate confidence as a percentage (0.0 to 100.0). If the photo is blurry, backlit, or far away, reflect that accurately in confidence.
-5. Provide a 2-3 sentence ecological description of the species and its habitat.
+LAYER 2: ANATOMICAL & MORPHOLOGICAL ANALYSIS
+Examine the subject's physical and anatomical features:
+- Bill / Beak: shape (decurved, stout, spatulate, dagger-like, conical, hooked), length relative to head, and coloration (e.g. Zebra Dove's grey bill with blue base/lores, Philippine Duck's blue-grey bill with black tip, Great Egret's dagger yellow bill).
+- Plumage & Feather Patterns: mottling, intricate wing barring (e.g. Zebra Dove / Geopelia striata fine transverse black-and-white bars on mantle and flanks), speculum color, breast streaking, crown color.
+- Facial & Eye Markings: eyestripes, supercilium (eyebrow stripe), orbital skin/eyering color (e.g. bare blue orbital ring of Zebra Dove), lores.
+- Leg & Foot Morphology: wading legs vs perching feet vs webbed feet.
+
+LAYER 3: ECOLOGICAL & PERCH HABITAT DISAMBIGUATION
+- Perch & Boundary Context: If the bird is perched on a wire, roof, fence, concrete ledge, tree branch, or open ground in a settled or agricultural boundary zone, evaluate common resident and boundary species such as Zebra Dove (Geopelia striata), Eurasian Tree Sparrow (Passer montanus), Spotted Dove (Spilopelia chinensis), Rock Dove (Columba livia), Pied Fantail, Yellow-vented Bulbul.
+- Wetland Context: If swimming or foraging in marshland, water, reeds, or paddy fields, evaluate wetland specialists (Philippine Duck Anas luzonica, Great Egret Ardea alba, Little Egret, Purple Swamphen, Wandering Whistling-Duck, Black-crowned Night Heron, Common Moorhen).
+
+LAYER 4: CANDABA SWAMP 216+ SPECIES CHECKLIST CROSS-REFERENCE
+The sighting was recorded in or near Candaba Swamp, Pampanga, Philippines.
+Reference list of verified Candaba Swamp species:
+${candabaListFormatted}
+
+LAYER 5: STRUCTURED JSON EXTRACTION & CONFIDENCE ESTIMATION
+- Assign a realistic confidence score (0.0 to 100.0). High certainty for clear specimens (e.g. 95-99%), lower for blurry or ambiguous photos.
+- Provide a concise 2-3 sentence ecological description detailing key field marks and regional habits.
 
 Return ONLY a valid JSON object matching this schema:
 {
     "isBird": true,
-    "commonName": "Common Name of bird",
-    "scientificName": "Scientific Name of bird",
-    "confidence": 95.0,
-    "description": "Brief description of the species, its behavior, and habitat."
+    "commonName": "Common English Name",
+    "scientificName": "Binomial Scientific Name",
+    "confidence": 98.0,
+    "description": "2-3 sentence field identification and ecological description."
 }`;
 
         let analysis: any = null;
@@ -349,7 +449,7 @@ Return ONLY a valid JSON object matching this schema:
         }
 
         if (analysis && analysis.isBird === false) {
-            if (analysis.commonName && analysis.scientificName) {
+            if (analysis.commonName && analysis.scientificName && analysis.commonName !== 'No Bird Detected') {
                 analysis.isBird = true;
                 analysis.confidence = Math.min(Number(analysis.confidence) || 45.0, 49.0);
             } else {
@@ -363,6 +463,7 @@ Return ONLY a valid JSON object matching this schema:
 
         const userName = user.user_metadata?.full_name || 'SwampWatch User';
 
+        // Automated Status Decision Matrix
         const isLocalSpecies = candabaBirds.some(bird => {
             const lowerBird = bird.toLowerCase();
             const matchesScientific = analysis.scientificName && lowerBird.includes(analysis.scientificName.toLowerCase());
@@ -412,6 +513,18 @@ Return ONLY a valid JSON object matching this schema:
                 console.error('Database Insert Error:', insertError);
                 return NextResponse.json({ success: false, error: `Database Error: ${insertError.message}` }, { status: 500 });
             }
+
+            try {
+                await serviceClient.from('ayuptrack_logs').insert({
+                    species: payload.common_name,
+                    count: 1,
+                    habitat_type: 'Marshland',
+                    notes: payload.description,
+                    image_url: payload.image_url,
+                    latitude: payload.latitude,
+                    longitude: payload.longitude
+                });
+            } catch (e) {}
 
             return NextResponse.json({
                 success: true,
