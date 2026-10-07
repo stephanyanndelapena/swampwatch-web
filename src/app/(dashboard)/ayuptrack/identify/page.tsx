@@ -456,8 +456,8 @@ export default function AyupTrackIdentifyPage() {
             }
         }
 
-        if (!activeToken) {
-            showToast('error', 'Authentication required. Please sign in to analyze bird sightings.');
+        if (logToDatabase && !activeToken) {
+            showToast('error', 'Authentication required. Please sign in to log sightings to the database.');
             return;
         }
 
@@ -474,7 +474,7 @@ export default function AyupTrackIdentifyPage() {
         try {
             const res = await fetch('/api/ayuptrack/identify', {
                 method: 'POST',
-                headers: { 'Authorization': `Bearer ${activeToken}` },
+                headers: activeToken ? { 'Authorization': `Bearer ${activeToken}` } : {},
                 body: formData
             });
 
