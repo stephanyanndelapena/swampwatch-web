@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import {
     BarChart2, FileDown, Loader2, MapPin, TrendingUp, TrendingDown,
-    Calendar, Info, Sparkles, Layers, Thermometer, Droplets, Leaf, CheckCircle2, Clock
+    Calendar, Info, Layers, Thermometer, Droplets, Leaf
 } from 'lucide-react';
 import {
     ResponsiveContainer, ComposedChart, Area, XAxis, YAxis, CartesianGrid,
@@ -27,8 +27,30 @@ interface LiveMetrics {
     cloud_cover: number;
 }
 
+const emptySubscribe = () => () => {};
+function useIsClient() {
+    return useSyncExternalStore(
+        emptySubscribe,
+        () => true,
+        () => false
+    );
+}
+
+interface TooltipPayloadItem {
+    payload?: TimeseriesReading;
+    value?: number;
+    name?: string;
+    color?: string;
+}
+
+interface CustomTooltipProps {
+    active?: boolean;
+    payload?: TooltipPayloadItem[];
+    label?: string;
+}
+
 // ── Custom Tooltip for NDWI & NDVI Inversion Chart ──
-const CustomInversionTooltip = ({ active, payload, label }: any) => {
+const CustomInversionTooltip = ({ active, payload, label }: CustomTooltipProps) => {
     if (active && payload && payload.length) {
         const item = payload[0]?.payload;
         const ndviVal = item?.ndvi != null ? Number(item.ndvi).toFixed(3) : null;
@@ -88,7 +110,7 @@ const CustomInversionTooltip = ({ active, payload, label }: any) => {
 };
 
 // ── Custom Tooltip for LST Climatology Chart ──
-const CustomLSTTooltip = ({ active, payload, label }: any) => {
+const CustomLSTTooltip = ({ active, payload, label }: CustomTooltipProps) => {
     if (active && payload && payload.length) {
         const item = payload[0]?.payload;
         const meanVal = item?.lstMean != null ? `${Number(item.lstMean).toFixed(1)}°C` : null;
@@ -151,7 +173,7 @@ export default function EnvironmentalAnalyticsPage() {
     const [landCover, setLandCover]                 = useState<LandCoverClass[]>([]);
     const [loadingLandCover, setLoadingLandCover]   = useState(true);
     const [exporting, setExporting]     = useState(false);
-    const [isClient, setIsClient]       = useState(false);
+    const isClient                      = useIsClient();
     const [aiInsight, setAiInsight]     = useState<string | null>(null);
     const [loadingInsight, setLoadingInsight] = useState(true);
     const [reportInterval, setReportInterval] = useState<'weekly' | 'monthly' | 'yearly'>('monthly');
@@ -247,38 +269,40 @@ export default function EnvironmentalAnalyticsPage() {
     }, []);
 
     useEffect(() => {
-        Promise.resolve().then(() => setIsClient(true));
         const controller = new AbortController();
 
-        const fetchUserAndRole = async () => {
-            const supabase = createClient();
-            const { data: { user } } = await supabase.auth.getUser();
-            if (user) {
-                const { data: profile } = (await supabase
-                    .from('profiles')
-                    .select('role')
-                    .eq('id', user.id)
-                    .single()) as { data: { role: string } | null, error: unknown };
-                Promise.resolve().then(() => {
+        const loadData = async () => {
+            try {
+                const supabase = createClient();
+                const { data: { user } } = await supabase.auth.getUser();
+                if (user) {
+                    const { data: profile } = (await supabase
+                        .from('profiles')
+                        .select('role')
+                        .eq('id', user.id)
+                        .single()) as { data: { role: string } | null, error: unknown };
                     setUser(user);
                     setRole(profile?.role || 'user');
                     setLoadingUser(false);
-                });
-            } else {
-                Promise.resolve().then(() => setLoadingUser(false));
+                } else {
+                    setLoadingUser(false);
+                }
+            } catch {
+                setLoadingUser(false);
             }
+
+            await fetchMetrics();
+            await fetchTimeseries('monthly', controller.signal);
+            await fetchLandCover();
+            await fetchInsight();
         };
 
-        fetchUserAndRole();
-        fetchMetrics();
-        fetchTimeseries('monthly', controller.signal);
-        fetchLandCover();
-        fetchInsight();
+        void loadData();
 
         return () => {
             controller.abort();
         };
-    }, [fetchMetrics, fetchLandCover, fetchInsight]);
+    }, [fetchMetrics, fetchLandCover, fetchInsight, fetchTimeseries]);
 
     // ── PDF Export ──
     const handleExport = async () => {

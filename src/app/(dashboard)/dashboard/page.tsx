@@ -4,7 +4,6 @@ import dynamic from 'next/dynamic';
 import useSWR from 'swr';
 import { useState, useEffect, useMemo } from 'react';
 import { MapPin, Bell, Leaf, Bird, AlertTriangle, TrendingUp, TrendingDown, User as UserIcon, Droplets, Thermometer, ShieldAlert } from 'lucide-react';
-import BirderLeaderboard from '@/components/ayuptrack/BirderLeaderboard';
 import { ResponsiveContainer, ComposedChart, Area } from 'recharts';
 import HealthScoreRing from '@/components/ui/HealthScoreRing';
 import SkeletonLoader from '@/components/ui/SkeletonLoader';
@@ -887,9 +886,6 @@ export default function DashboardPage() {
                     </div>
                 </div>
             </div>
-
-            {/* Row 5: Top Avian Loggers Leaderboard (Full Showcase, consistent with AyupTrack, podium omitted on dashboard) */}
-            <BirderLeaderboard showAyupTrackLink={true} showPodium={false} />
         </div>
     );
 }

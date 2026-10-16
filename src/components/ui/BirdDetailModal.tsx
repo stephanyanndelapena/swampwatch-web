@@ -1,8 +1,9 @@
+/* eslint-disable @next/next/no-img-element */
 'use client';
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Volume2, Calendar, ShieldCheck, Tag, Flag, AlertTriangle, Edit3, Bird, CheckCircle2 } from 'lucide-react';
+import { X, Volume2, Calendar, ShieldCheck, Tag, Flag, AlertTriangle, Edit3, Bird } from 'lucide-react';
 
 interface BirdModalData {
     id?: string;
@@ -126,7 +127,7 @@ export default function BirdDetailModal({ isOpen, onClose, data, onFlag }: BirdD
                                 <span>{data.log_count} {data.log_count === 1 ? 'Sighting Log' : 'Sighting Logs'}</span>
                                 {(data.swampwatch_count !== undefined || data.ebird_count !== undefined) && (
                                     <span className="text-[10px] text-emerald-100 font-semibold bg-emerald-700/60 px-1.5 py-0.5 rounded-full ml-1">
-                                        {data.swampwatch_count || 0} SW &bull; {data.ebird_count || 0} eBird
+                                        {data.swampwatch_count || 0} SW • {data.ebird_count || 0} eBird
                                     </span>
                                 )}
                             </span>

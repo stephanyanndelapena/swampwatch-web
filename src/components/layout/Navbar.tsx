@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { LogOut, Sun, Moon, Activity, User, LogIn, UserPlus, Settings } from 'lucide-react';
 import { createClient } from '@/app/lib/supabase/client';
 import { useEffect, useState } from 'react';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
 import Image from 'next/image';
 import logoImg from '@/assets/logo.png';
 import { saveUserSettings } from '@/app/lib/settings';
@@ -18,10 +19,9 @@ const MENU_ITEMS = [
 
 export default function Navbar() {
     const pathname = usePathname();
-    const [user, setUser] = useState<any>(null);
+    const [user, setUser] = useState<SupabaseUser | null>(null);
     const [userName, setUserName] = useState<string>('Guest');
     const [userEmail, setUserEmail] = useState<string>('');
-    const [userRole, setUserRole] = useState<string | null>(null);
     const [showProfileMenu, setShowProfileMenu] = useState(false);
     const [isDark, setIsDark] = useState(false);
     const [quota, setQuota] = useState<{ used: number; limit: number; remaining: number } | null>(null);
@@ -76,28 +76,18 @@ export default function Navbar() {
                 const name = authUser.user_metadata?.full_name || 'SwampWatch User';
                 setUserName(name);
                 setUserEmail(authUser.email || '');
-
-                const { data: profile } = await supabase
-                    .from('profiles')
-                    .select('role')
-                    .eq('id', authUser.id)
-                    .single();
-                if (profile) {
-                    setUserRole(profile.role);
-                }
             } else {
                 setUser(null);
+                setQuota(null);
                 setUserName('Guest');
+                setUserEmail('');
             }
         };
         fetchUser();
     }, []);
 
     useEffect(() => {
-        if (!user) {
-            setQuota(null);
-            return;
-        }
+        if (!user) return;
 
         const fetchQuota = async () => {
             try {
@@ -123,6 +113,10 @@ export default function Navbar() {
     const handleLogout = async () => {
         const supabase = createClient();
         await supabase.auth.signOut();
+        setUser(null);
+        setQuota(null);
+        setUserName('Guest');
+        setUserEmail('');
         window.location.href = '/dashboard';
     };
 

@@ -56,7 +56,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
             .maybeSingle();
 
         const nowIso = new Date().toISOString();
-        const updateData: Record<string, any> = { 
+        const updateData: Record<string, unknown> = { 
             status,
             updated_at: nowIso
         };

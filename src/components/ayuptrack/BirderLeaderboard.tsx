@@ -1,6 +1,7 @@
+/* eslint-disable @next/next/no-img-element */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { 
     Trophy, 
@@ -71,7 +72,7 @@ export default function BirderLeaderboard({
     const [loading, setLoading] = useState<boolean>(true);
     const [error, setError] = useState<string | null>(null);
 
-    const fetchLeaderboard = async () => {
+    const fetchLeaderboard = useCallback(async () => {
         setLoading(true);
         setError(null);
         try {
@@ -105,12 +106,18 @@ export default function BirderLeaderboard({
         } finally {
             setLoading(false);
         }
-    };
+    }, []);
 
     useEffect(() => {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        fetchLeaderboard();
-    }, []);
+        let isMounted = true;
+        const load = async () => {
+            if (isMounted) {
+                await fetchLeaderboard();
+            }
+        };
+        void load();
+        return () => { isMounted = false; };
+    }, [fetchLeaderboard]);
 
     const displayedList = maxEntries ? leaderboard.slice(0, maxEntries) : leaderboard;
     const topThree = leaderboard.slice(0, 3);
@@ -122,7 +129,7 @@ export default function BirderLeaderboard({
                 return {
                     badgeClass: 'bg-amber-50 text-amber-900 border-amber-300 ring-1 ring-amber-400/40 font-black',
                     icon: <Crown className="w-3.5 h-3.5 text-amber-600" />,
-                    title: 'Rank 1 &bull; Champion',
+                    title: 'Rank 1 • Champion',
                 };
             case 2:
                 return {
@@ -165,7 +172,7 @@ export default function BirderLeaderboard({
                             <div>
                                 <h4 className="text-sm font-bold text-white leading-tight">Top Avian Observers</h4>
                                 <span className="text-[10px] font-medium text-white/70">
-                                    {totalSightings + ebirdSightingsCount} Bird Logs &bull; {totalLoggers} Birders
+                                    {totalSightings + ebirdSightingsCount} Bird Logs • {totalLoggers} Birders
                                 </span>
                             </div>
                         </div>
@@ -289,7 +296,7 @@ export default function BirderLeaderboard({
                             <div>
                                 <span className="block text-[10px] font-extrabold uppercase tracking-wider text-white/70">Total Bird Logs</span>
                                 <span className="text-base font-black text-white">{totalSightings + ebirdSightingsCount}</span>
-                                <span className="block text-[9px] text-white/70 font-semibold">{totalSightings} SW &bull; {ebirdSightingsCount} eBird</span>
+                                <span className="block text-[9px] text-white/70 font-semibold">{totalSightings} SW • {ebirdSightingsCount} eBird</span>
                             </div>
                             <div className="w-px h-8 bg-white/20" />
                             <div>
@@ -411,7 +418,7 @@ export default function BirderLeaderboard({
                                 <div className="order-1 md:order-2 bg-white border-2 border-amber-300 rounded-3xl p-6 shadow-xl relative flex flex-col items-center text-center md:-translate-y-2 hover:border-amber-400 transition-all">
                                     <div className="absolute -top-4 bg-amber-600 text-white px-4 py-1 rounded-full text-xs font-black shadow-sm flex items-center gap-1.5 ring-2 ring-white">
                                         <Crown className="w-3.5 h-3.5 fill-amber-200 text-amber-200" />
-                                        <span>Rank 1 &bull; Top Birder</span>
+                                        <span>Rank 1 • Top Birder</span>
                                     </div>
 
                                     <div className="relative mt-2 mb-3">

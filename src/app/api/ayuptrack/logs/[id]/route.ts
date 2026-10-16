@@ -64,7 +64,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
         // Also clean up from ayuptrack_logs if present
         try {
             await serviceClient.from('ayuptrack_logs').delete().eq('id', logId);
-        } catch (_) {}
+        } catch {}
 
         return NextResponse.json({ success: true, message: 'Log deleted permanently.' });
     } catch (err: unknown) {

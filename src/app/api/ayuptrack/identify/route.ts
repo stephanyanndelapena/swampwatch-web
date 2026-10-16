@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, SupabaseClient, User } from '@supabase/supabase-js';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import candabaBirds from './candaba_birds.json';
 
@@ -45,7 +45,16 @@ async function resolveVocalAudio(scientificName: string): Promise<string | null>
     return null;
 }
 
-async function incrementGeminiUsage(serviceClient: any) {
+interface BirdAnalysisResult {
+    isBird: boolean;
+    commonName?: string;
+    scientificName?: string;
+    confidence?: number;
+    description?: string;
+    nonBirdReason?: string;
+}
+
+async function incrementGeminiUsage(serviceClient: SupabaseClient | null) {
     if (!serviceClient) return;
     const todayStr = new Date().toISOString().split('T')[0];
     try {
@@ -68,7 +77,7 @@ async function incrementGeminiUsage(serviceClient: any) {
 async function generateContentWithFailover(
     client: GoogleGenerativeAI, 
     prompt: string, 
-    imagePart: any
+    imagePart: { inlineData: { data: string; mimeType: string } } | null
 ) {
     const modelsChain = [
         'gemini-3.5-flash-lite',
@@ -78,7 +87,7 @@ async function generateContentWithFailover(
         'gemini-2.5-flash'
     ];
 
-    let lastError: any = null;
+    let lastError: Error | null = null;
 
     for (const modelName of modelsChain) {
         try {
@@ -102,9 +111,10 @@ async function generateContentWithFailover(
                 console.log(`[Identify AI] Success with model: ${modelName}`);
                 return { responseText, modelName };
             }
-        } catch (err: any) {
-            console.warn(`[Identify AI] Model ${modelName} failed:`, err.message || err);
-            lastError = err;
+        } catch (err: unknown) {
+            const errorObj = err instanceof Error ? err : new Error(String(err));
+            console.warn(`[Identify AI] Model ${modelName} failed:`, errorObj.message);
+            lastError = errorObj;
         }
     }
 
@@ -121,8 +131,8 @@ export async function POST(request: NextRequest) {
         const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 
         // Safe user session extraction with timeout guard
-        let user: any = null;
-        let userClient: any = null;
+        let user: User | null = null;
+        let userClient: SupabaseClient | null = null;
 
         if (token && supabaseUrl && supabaseAnonKey) {
             try {
@@ -131,10 +141,10 @@ export async function POST(request: NextRequest) {
                     global: { headers: { Authorization: `Bearer ${token}` } }
                 });
                 const userPromise = userClient.auth.getUser();
-                const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 3000));
-                const res: any = await Promise.race([userPromise, timeoutPromise]).catch(() => null);
+                const timeoutPromise = new Promise<{ data?: { user?: User } } | null>((_, reject) => setTimeout(() => reject(new Error('Timeout')), 3000));
+                const res = await Promise.race([userPromise, timeoutPromise]).catch(() => null);
                 user = res?.data?.user || null;
-            } catch (e) {
+            } catch {
                 user = null;
             }
         }
@@ -257,6 +267,7 @@ export async function POST(request: NextRequest) {
         if (action === 'log_existing' || action === 'flag_existing') {
             const logDataStr = formData.get('logData') as string | null;
             if (!logDataStr) return NextResponse.json({ success: false, error: 'Missing logData' }, { status: 400 });
+            if (!serviceClient) return NextResponse.json({ success: false, error: 'Database service unavailable' }, { status: 500 });
 
             const timestamp = Date.now();
             const uploadPath = `ayuptrack/${user?.id || 'public'}/${timestamp}.${fileExtension}`;
@@ -393,7 +404,7 @@ Return ONLY a valid JSON object matching this schema:
     "description": "2-3 sentence field identification and ecological description."
 }`;
 
-        let analysis: any = null;
+        let analysis: BirdAnalysisResult | null = null;
         let success = false;
 
         try {
@@ -415,15 +426,16 @@ Return ONLY a valid JSON object matching this schema:
                 const firstBrace = responseText.indexOf('{');
                 const lastBrace = responseText.lastIndexOf('}');
                 if (firstBrace !== -1 && lastBrace !== -1) {
-                    analysis = JSON.parse(responseText.substring(firstBrace, lastBrace + 1));
+                    analysis = JSON.parse(responseText.substring(firstBrace, lastBrace + 1)) as BirdAnalysisResult;
                     success = true;
                 } else {
-                    analysis = JSON.parse(responseText);
+                    analysis = JSON.parse(responseText) as BirdAnalysisResult;
                     success = true;
                 }
             }
-        } catch (aiErr: any) {
-            console.warn('[Classify] Gemini pipeline failed:', aiErr?.message || aiErr);
+        } catch (aiErr: unknown) {
+            const msg = aiErr instanceof Error ? aiErr.message : String(aiErr);
+            console.warn('[Classify] Gemini pipeline failed:', msg);
             success = false;
         }
 
@@ -506,7 +518,7 @@ Return ONLY a valid JSON object matching this schema:
             audio_url: null as string | null
         };
 
-        const resolvedAudio = await resolveVocalAudio(payload.scientific_name);
+        const resolvedAudio = payload.scientific_name ? await resolveVocalAudio(payload.scientific_name) : null;
         payload.audio_url = resolvedAudio;
         payload.vocal_url = resolvedAudio;
 
@@ -545,9 +557,9 @@ Return ONLY a valid JSON object matching this schema:
             });
         }
 
-    } catch (err: any) {
+    } catch (err: unknown) {
         console.error('AI Identification Pipeline Error:', err);
-        const msg = err?.message || 'Internal Server Error';
+        const msg = err instanceof Error ? err.message : 'Internal Server Error';
         return NextResponse.json({ success: false, error: msg }, { status: 500 });
     }
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, User } from '@supabase/supabase-js';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 30; // cache for 30s
@@ -57,7 +57,7 @@ export async function GET() {
             profiles.forEach(p => roleMap.set(p.id, p.role));
         }
 
-        const userMap = new Map<string, any>();
+        const userMap = new Map<string, User>();
         if (userData?.users) {
             userData.users.forEach(u => userMap.set(u.id, u));
         }

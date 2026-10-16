@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 'use client';
 
 import Link from 'next/link';
@@ -885,7 +886,7 @@ export default function AyupTrackIdentifyPage() {
                                 {loadingAccepted ? '...' : (totalAcceptedCount + (ebirdSightings?.length || 0))}
                             </div>
                             <p className="text-[10px] text-sw-gray-500">
-                                {totalAcceptedCount} SwampWatch &bull; {ebirdSightings?.length || 0} eBird records
+                                {totalAcceptedCount} SwampWatch • {ebirdSightings?.length || 0} eBird records
                             </p>
                         </div>
                         <div className="w-12 h-12 bg-blue-50 rounded-full flex items-center justify-center text-[#2563EB] shrink-0">
@@ -1185,7 +1186,7 @@ export default function AyupTrackIdentifyPage() {
                                                             <span>{total} {total === 1 ? 'Log' : 'Logs'}</span>
                                                         </span>
                                                         <span className="text-[9px] font-semibold text-sw-gray-400">
-                                                            {swampwatch} SW &bull; {ebird} eBird
+                                                            {swampwatch} SW • {ebird} eBird
                                                         </span>
                                                     </div>
                                                 </div>
