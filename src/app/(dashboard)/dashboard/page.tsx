@@ -3,12 +3,12 @@
 import dynamic from 'next/dynamic';
 import useSWR from 'swr';
 import { useState, useEffect, useMemo } from 'react';
-import { MapPin, Bell, Leaf, Bird, AlertTriangle, TrendingUp, TrendingDown, Eye, Sliders, Layers, Radio, Activity, User as UserIcon, Droplets, Thermometer, ShieldAlert } from 'lucide-react';
+import { MapPin, Bell, Leaf, Bird, AlertTriangle, TrendingUp, TrendingDown, User as UserIcon, Droplets, Thermometer, ShieldAlert } from 'lucide-react';
+import BirderLeaderboard from '@/components/ayuptrack/BirderLeaderboard';
 import { ResponsiveContainer, ComposedChart, Area } from 'recharts';
 import HealthScoreRing from '@/components/ui/HealthScoreRing';
 import SkeletonLoader from '@/components/ui/SkeletonLoader';
 import { calculateHealthScore } from '@/lib/utils/healthScore';
-import { BirdObservation } from '@/lib/ebird/client';
 import { createClient } from '@/app/lib/supabase/client';
 import { User } from '@supabase/supabase-js';
 import { UnifiedPin } from '@/components/map/GeospatialMap';
@@ -676,16 +676,24 @@ export default function DashboardPage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div className="md:col-span-1">
                     {birdCount ? (
-                        <div className="bg-white rounded-xl shadow-sm border border-sw-gray-100 p-5 h-full flex flex-col justify-between">
-                            <div className="flex justify-between items-start mb-4">
-                                <div className="p-2 rounded-lg bg-orange-50 text-orange-500">
-                                    <Bird className="w-5 h-5" />
-                                </div>
+                        <div className="bg-white rounded-xl shadow-sm border border-sw-gray-100 p-6 h-full flex flex-col justify-between relative overflow-hidden group hover:border-orange-200 transition-all">
+                            {/* Decorative ambient bird icon watermark in background */}
+                            <div className="absolute -right-3 -bottom-3 text-orange-500/10 pointer-events-none group-hover:scale-110 transition-transform duration-500">
+                                <Bird className="w-28 h-28" />
                             </div>
-                            <div>
-                                <h3 className="text-sw-gray-500 text-sm font-medium mb-1">Species Recorded</h3>
-                                <div className="text-2xl font-bold text-sw-gray-900">{birdCount.total}</div>
-                                <p className="text-xs text-sw-gray-400 mt-2">All time (Candaba Marsh)</p>
+
+                            <div className="flex justify-between items-start mb-4 relative z-10">
+                                <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-br from-orange-50 to-orange-100 text-orange-500 border border-orange-200/80 shadow-sm flex items-center justify-center">
+                                    <Bird className="w-10 h-10 sm:w-12 sm:h-12" />
+                                </div>
+                                <span className="bg-orange-50 text-orange-600 border border-orange-200/60 text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider">
+                                    eBird Data
+                                </span>
+                            </div>
+                            <div className="relative z-10">
+                                <h3 className="text-sw-gray-500 text-sm font-semibold mb-1">Species Recorded</h3>
+                                <div className="text-3xl sm:text-4xl font-extrabold text-sw-gray-900 tracking-tight">{birdCount.total}</div>
+                                <p className="text-xs text-sw-gray-400 mt-2 font-medium">All time (Candaba Marsh)</p>
                             </div>
                         </div>
                     ) : <SkeletonLoader className="h-full min-h-[160px]" />}
@@ -879,6 +887,9 @@ export default function DashboardPage() {
                     </div>
                 </div>
             </div>
+
+            {/* Row 5: Top Avian Loggers Leaderboard (Full Showcase, consistent with AyupTrack, podium omitted on dashboard) */}
+            <BirderLeaderboard showAyupTrackLink={true} showPodium={false} />
         </div>
     );
 }

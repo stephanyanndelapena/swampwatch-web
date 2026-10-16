@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Volume2, Calendar, ShieldCheck, Tag, Flag, AlertTriangle } from 'lucide-react';
+import { X, Volume2, Calendar, ShieldCheck, Tag, Flag, AlertTriangle, Edit3, Bird, CheckCircle2 } from 'lucide-react';
 
 interface BirdModalData {
     id?: string;
@@ -16,6 +16,10 @@ interface BirdModalData {
     audio_url?: string;
     statusLabel?: string; // e.g. "Vulnerable native" for regional trends
     logged_by?: string;
+    log_count?: number;
+    swampwatch_count?: number;
+    ebird_count?: number;
+    is_edited?: boolean;
 }
 
 interface BirdDetailModalProps {
@@ -106,9 +110,28 @@ export default function BirdDetailModal({ isOpen, onClose, data, onFlag }: BirdD
 
                     {/* Sourcing Stats/Badges overlaid at the bottom of hero */}
                     <div 
-                        className="absolute bottom-4 left-4 flex flex-wrap gap-2"
+                        className="absolute bottom-3 sm:bottom-4 left-3 sm:left-4 right-3 sm:right-4 flex flex-wrap gap-1.5 sm:gap-2"
                         style={{ position: 'absolute', zIndex: 10 }}
                     >
+                        {(data.is_edited || (data.description && (data.description.toLowerCase().includes('edited & verified by admin') || data.description.toLowerCase().includes('edited by admin')))) && (
+                            <span className="bg-amber-600/95 text-white text-xs font-bold px-3 py-1 rounded-full shadow-sm flex items-center gap-1.5 backdrop-blur-sm border border-amber-400/40">
+                                <Edit3 className="w-3.5 h-3.5" />
+                                Edited Bird Log
+                            </span>
+                        )}
+
+                        {data.log_count !== undefined && (
+                            <span className="bg-emerald-600/90 text-white text-xs font-bold px-3 py-1 rounded-full shadow-sm flex items-center gap-1.5 backdrop-blur-sm border border-emerald-400/40">
+                                <Bird className="w-3.5 h-3.5" />
+                                <span>{data.log_count} {data.log_count === 1 ? 'Sighting Log' : 'Sighting Logs'}</span>
+                                {(data.swampwatch_count !== undefined || data.ebird_count !== undefined) && (
+                                    <span className="text-[10px] text-emerald-100 font-semibold bg-emerald-700/60 px-1.5 py-0.5 rounded-full ml-1">
+                                        {data.swampwatch_count || 0} SW &bull; {data.ebird_count || 0} eBird
+                                    </span>
+                                )}
+                            </span>
+                        )}
+
                         {data.confidence !== undefined ? (
                             <span className="bg-green-500/90 text-white text-xs font-bold px-3 py-1 rounded-full shadow-sm flex items-center gap-1.5 backdrop-blur-sm">
                                 <ShieldCheck className="w-4 h-4" />
@@ -135,7 +158,7 @@ export default function BirdDetailModal({ isOpen, onClose, data, onFlag }: BirdD
                 </div>
 
                 {/* Modal Body (Scrollable) */}
-                <div className="p-6 overflow-y-auto space-y-6 flex-1 text-left">
+                <div className="p-4 sm:p-6 overflow-y-auto space-y-4 sm:space-y-6 flex-1 text-left">
                     <div className="flex justify-between items-start">
                         <div>
                             <h2 className="text-2xl font-extrabold text-sw-gray-900 leading-tight">
@@ -176,18 +199,30 @@ export default function BirdDetailModal({ isOpen, onClose, data, onFlag }: BirdD
                         return (
                             <div className="space-y-4">
                                 {note && (
-                                    <div className={`p-4 rounded-2xl border text-xs leading-relaxed font-semibold flex items-start gap-2.5 ${
-                                        note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain')
-                                            ? 'bg-rose-50 border-rose-150 text-rose-800'
-                                            : 'bg-amber-50 border-amber-150 text-amber-800'
-                                    }`}>
-                                        <AlertTriangle className={`w-4.5 h-4.5 shrink-0 mt-0.5 ${
+                                    note.toLowerCase().includes('edited') || note.toLowerCase().includes('verified by admin') ? (
+                                        <div className="p-4 rounded-2xl border bg-emerald-50 border-emerald-200 text-emerald-950 text-xs leading-relaxed font-semibold flex items-start gap-3 shadow-2xs">
+                                            <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                                            <div className="space-y-0.5">
+                                                <span className="font-extrabold block text-emerald-900 uppercase tracking-wider text-[10px]">
+                                                    Verified &amp; Corrected Sighting
+                                                </span>
+                                                <span className="text-[11px] text-emerald-800">{note}</span>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className={`p-4 rounded-2xl border text-xs leading-relaxed font-semibold flex items-start gap-2.5 ${
                                             note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain')
-                                                ? 'text-rose-500'
-                                                : 'text-amber-500'
-                                        }`} />
-                                        <span>{note}</span>
-                                    </div>
+                                                ? 'bg-rose-50 border-rose-150 text-rose-800'
+                                                : 'bg-amber-50 border-amber-150 text-amber-800'
+                                        }`}>
+                                            <AlertTriangle className={`w-4.5 h-4.5 shrink-0 mt-0.5 ${
+                                                note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain')
+                                                    ? 'text-rose-500'
+                                                    : 'text-amber-500'
+                                            }`} />
+                                            <span>{note}</span>
+                                        </div>
+                                    )
                                 )}
                                 <div className="space-y-3">
                                     <h4 className="font-extrabold text-sw-gray-400 uppercase tracking-widest text-[11px]">

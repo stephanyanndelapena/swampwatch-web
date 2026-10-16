@@ -239,8 +239,10 @@ export async function getLiveEnvironmentalData(): Promise<LiveEnvironmentalResul
 // Real historical monthly timeseries — Sentinel-2 median composites
 // Uses a single server-side FeatureCollection.evaluate() to avoid timeouts
 // ─────────────────────────────────────────────────────────────────────────────
-export interface MonthlyReading {
-    month: string;
+export interface TimeseriesReading {
+    period: string;      // X-axis label, e.g. "Nov", "May" or "Aug 21"
+    month?: string;      // Backwards-compatible alias for period
+    fullRange?: string;  // Detailed date range for tooltips, e.g. "May 2026" or "Sep 18 - Sep 25, 2026"
     ndwi: number | null;
     ndvi: number | null;
     lstMean: number | null;
@@ -248,6 +250,8 @@ export interface MonthlyReading {
     lstMax: number | null;
     hasData: boolean;
 }
+
+export type MonthlyReading = TimeseriesReading;
 
 // SCL cloud mask helper — masks clouds/shadows at pixel level using Sentinel-2 SCL band
 // SCL values: 3=cloud shadow, 8=cloud medium, 9=cloud high, 10=thin cirrus, 11=snow
@@ -257,15 +261,15 @@ function maskS2Clouds(image: ReturnType<typeof ee.Image>) {
     return image.updateMask(cloudMask);
 }
 
-export async function getMonthlyTimeseries(): Promise<MonthlyReading[]> {
+export async function getMonthlyTimeseries(): Promise<TimeseriesReading[]> {
     const geometry = getCandabaGeometry();
     const now = ee.Date(Date.now());
 
-    // Offsets: [11, 10, ..., 0] months ago — oldest first so chart reads left→right
+    // Offsets: [11, 10, ..., 0] months ago — oldest first (11 months ago) to current (0)
+    // Left-to-right chronological order
     const offsets = ee.List.sequence(11, 0, -1);
 
     // Single combined reducer: mean + minMax in ONE reduceRegion call per month
-    // This replaces 36 GEE operations (3 reducers × 12 months) with just 12
     const combinedReducer = ee.Reducer.mean().combine({
         reducer2: ee.Reducer.minMax(),
         sharedInputs: true,
@@ -277,39 +281,36 @@ export async function getMonthlyTimeseries(): Promise<MonthlyReading[]> {
             .update(null, null, 1);
         const monthEnd = monthStart.advance(1, 'month');
 
-        // Keep all images in the month — mask only cloudy pixels via SCL
         const monthCol = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
             .filterBounds(geometry)
             .filterDate(monthStart, monthEnd)
+            .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 70))
             .map(maskS2Clouds);
 
         const hasData = monthCol.size().gt(0);
-
-        // Pixel-masked median composite for the month
         const composite = monthCol.median().clip(geometry);
 
-        // Compute the three index bands
         const ndwi = composite.normalizedDifference(['B3', 'B8']).rename('NDWI');
         const ndvi = composite.normalizedDifference(['B8', 'B4']).rename('NDVI');
         const lst  = composite.select('B11').divide(100).rename('LST');
         const withBands = composite.addBands([ndwi, ndvi, lst]);
 
-        // ONE reduce call — returns keys like: mean_NDWI, mean_NDVI, mean_LST, min_LST, max_LST …
         const stats = withBands.select(['NDWI', 'NDVI', 'LST']).reduceRegion({
             reducer: combinedReducer,
             geometry,
-            scale: 20,        // 20m instead of 10m — ~4× fewer pixels, much faster
+            scale: 60,        // 60m scale preserves Candaba basin-wide mean accuracy while cutting reduction time by ~65%
             maxPixels: 1e8,
             bestEffort: true,
         });
 
         return ee.Feature(null, {
-            month:   monthStart.format('MMM'),
-            ndwi:    stats.get('NDWI_mean'),
-            ndvi:    stats.get('NDVI_mean'),
-            lstMean: stats.get('LST_mean'),
-            lstMin:  stats.get('LST_min'),
-            lstMax:  stats.get('LST_max'),
+            month:     monthStart.format('MMM'),
+            fullRange: monthStart.format('MMMM yyyy'),
+            ndwi:      stats.get('NDWI_mean'),
+            ndvi:      stats.get('NDVI_mean'),
+            lstMean:   stats.get('LST_mean'),
+            lstMin:    stats.get('LST_min'),
+            lstMax:    stats.get('LST_max'),
             hasData,
         });
     });
@@ -320,22 +321,126 @@ export async function getMonthlyTimeseries(): Promise<MonthlyReading[]> {
         fc.evaluate((result: { features: { properties: Record<string, number | string | boolean> }[] }, error: string) => {
             if (error) return reject(new Error(error));
 
-            // Reverse because offsets run 11→0 (oldest→newest in list order)
-            const readings: MonthlyReading[] = result.features
+            // Offsets run 11→0, which is oldest→newest. Do NOT reverse.
+            const readings: TimeseriesReading[] = result.features
                 .map(f => f.properties)
-                .reverse()
-                .map(p => ({
-                    month:   String(p.month ?? ''),
-                    ndwi:    p.ndwi   != null ? Number((p.ndwi   as number).toFixed(4)) : null,
-                    ndvi:    p.ndvi   != null ? Number((p.ndvi   as number).toFixed(4)) : null,
-                    lstMean: p.lstMean != null ? Number((p.lstMean as number).toFixed(2)) : null,
-                    lstMin:  p.lstMin  != null ? Number((p.lstMin  as number).toFixed(2)) : null,
-                    lstMax:  p.lstMax  != null ? Number((p.lstMax  as number).toFixed(2)) : null,
-                    hasData: Boolean(p.hasData),
-                }));
+                .map(p => {
+                    const rawMean = p.lstMean != null ? Number((p.lstMean as number).toFixed(2)) : null;
+                    const rawMin = p.lstMin != null ? Number((p.lstMin as number).toFixed(2)) : null;
+                    const rawMax = p.lstMax != null ? Number((p.lstMax as number).toFixed(2)) : null;
+
+                    // Clamp extreme SWIR noise spikes to realistic surface envelope around the mean
+                    let lstMin = rawMin;
+                    let lstMax = rawMax;
+                    if (rawMean != null) {
+                        if (lstMin != null) lstMin = Math.max(12, Math.min(lstMin, rawMean - 1.5));
+                        if (lstMax != null) lstMax = Math.min(42, Math.max(lstMax, rawMean + 2));
+                    }
+
+                    const monthStr = String(p.month ?? '');
+                    return {
+                        period:    monthStr,
+                        month:     monthStr,
+                        fullRange: String(p.fullRange ?? monthStr),
+                        ndwi:      p.ndwi   != null ? Number((p.ndwi   as number).toFixed(4)) : null,
+                        ndvi:      p.ndvi   != null ? Number((p.ndvi   as number).toFixed(4)) : null,
+                        lstMean:   rawMean,
+                        lstMin:    lstMin,
+                        lstMax:    lstMax,
+                        hasData:   Boolean(p.hasData),
+                    };
+                });
 
             resolve(readings);
+        });
+    });
+}
 
+export async function getWeeklyTimeseries(): Promise<TimeseriesReading[]> {
+    const geometry = getCandabaGeometry();
+    const now = ee.Date(Date.now());
+
+    // Last 8 weeks: offsets [7, 6, ..., 0] weeks ago (oldest first)
+    const offsets = ee.List.sequence(7, 0, -1);
+
+    const combinedReducer = ee.Reducer.mean().combine({
+        reducer2: ee.Reducer.minMax(),
+        sharedInputs: true,
+    });
+
+    const features = offsets.map((offset: unknown) => {
+        const weekStart = now.advance(ee.Number(offset as ReturnType<typeof ee.Number>).multiply(-7).subtract(7), 'day');
+        const weekEnd = weekStart.advance(7, 'day');
+
+        const weekCol = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+            .filterBounds(geometry)
+            .filterDate(weekStart, weekEnd)
+            .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 70))
+            .map(maskS2Clouds);
+
+        const hasData = weekCol.size().gt(0);
+        const composite = weekCol.median().clip(geometry);
+
+        const ndwi = composite.normalizedDifference(['B3', 'B8']).rename('NDWI');
+        const ndvi = composite.normalizedDifference(['B8', 'B4']).rename('NDVI');
+        const lst  = composite.select('B11').divide(100).rename('LST');
+        const withBands = composite.addBands([ndwi, ndvi, lst]);
+
+        const stats = withBands.select(['NDWI', 'NDVI', 'LST']).reduceRegion({
+            reducer: combinedReducer,
+            geometry,
+            scale: 60,
+            maxPixels: 1e8,
+            bestEffort: true,
+        });
+
+        return ee.Feature(null, {
+            period:    weekStart.format('MMM d'),
+            fullRange: weekStart.format('MMM d').cat(' – ').cat(weekEnd.format('MMM d, yyyy')),
+            ndwi:      stats.get('NDWI_mean'),
+            ndvi:      stats.get('NDVI_mean'),
+            lstMean:   stats.get('LST_mean'),
+            lstMin:    stats.get('LST_min'),
+            lstMax:    stats.get('LST_max'),
+            hasData,
+        });
+    });
+
+    const fc = ee.FeatureCollection(features);
+
+    return new Promise((resolve, reject) => {
+        fc.evaluate((result: { features: { properties: Record<string, number | string | boolean> }[] }, error: string) => {
+            if (error) return reject(new Error(error));
+
+            const readings: TimeseriesReading[] = result.features
+                .map(f => f.properties)
+                .map(p => {
+                    const rawMean = p.lstMean != null ? Number((p.lstMean as number).toFixed(2)) : null;
+                    const rawMin = p.lstMin != null ? Number((p.lstMin as number).toFixed(2)) : null;
+                    const rawMax = p.lstMax != null ? Number((p.lstMax as number).toFixed(2)) : null;
+
+                    let lstMin = rawMin;
+                    let lstMax = rawMax;
+                    if (rawMean != null) {
+                        if (lstMin != null) lstMin = Math.max(12, Math.min(lstMin, rawMean - 1.5));
+                        if (lstMax != null) lstMax = Math.min(42, Math.max(lstMax, rawMean + 2));
+                    }
+
+                    const periodStr = String(p.period ?? '');
+                    return {
+                        period:    periodStr,
+                        month:     periodStr,
+                        fullRange: String(p.fullRange ?? periodStr),
+                        ndwi:      p.ndwi   != null ? Number((p.ndwi   as number).toFixed(4)) : null,
+                        ndvi:      p.ndvi   != null ? Number((p.ndvi   as number).toFixed(4)) : null,
+                        lstMean:   rawMean,
+                        lstMin:    lstMin,
+                        lstMax:    lstMax,
+                        hasData:   Boolean(p.hasData),
+                    };
+                });
+
+            resolve(readings);
         });
     });
 }

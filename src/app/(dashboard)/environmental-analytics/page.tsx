@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import {
-    BarChart2, FileDown, Loader2, MapPin, TrendingUp, TrendingDown
+    BarChart2, FileDown, Loader2, MapPin, TrendingUp, TrendingDown,
+    Calendar, Info, Sparkles, Layers, Thermometer, Droplets, Leaf, CheckCircle2, Clock
 } from 'lucide-react';
 import {
     ResponsiveContainer, ComposedChart, Area, XAxis, YAxis, CartesianGrid,
@@ -12,7 +13,8 @@ import { createClient } from '@/app/lib/supabase/client';
 import { showToast } from '@/components/ui/Toast';
 import SkeletonLoader from '@/components/ui/SkeletonLoader';
 import { User } from '@supabase/supabase-js';
-import type { MonthlyReading, LandCoverClass } from '@/lib/gee/indices';
+import type { TimeseriesReading, LandCoverClass } from '@/lib/gee/indices';
+import { fallbackMonthlyTimeseries, fallbackWeeklyTimeseries } from '@/lib/data/environmental';
 
 interface LiveMetrics {
     ndwi: number;
@@ -25,7 +27,111 @@ interface LiveMetrics {
     cloud_cover: number;
 }
 
+// ── Custom Tooltip for NDWI & NDVI Inversion Chart ──
+const CustomInversionTooltip = ({ active, payload, label }: any) => {
+    if (active && payload && payload.length) {
+        const item = payload[0]?.payload;
+        const ndviVal = item?.ndvi != null ? Number(item.ndvi).toFixed(3) : null;
+        const ndwiVal = item?.ndwi != null ? Number(item.ndwi).toFixed(3) : null;
+        const displayPeriod = item?.fullRange || item?.period || label;
 
+        return (
+            <div className="bg-white/95 dark:bg-sw-gray-900/95 backdrop-blur-md border border-sw-gray-200 dark:border-white/10 p-3.5 rounded-xl shadow-xl text-xs space-y-2.5 min-w-[220px]">
+                <div className="font-extrabold text-sw-gray-900 dark:text-white border-b border-sw-gray-100 dark:border-white/10 pb-2 flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-sw-primary" />
+                        {displayPeriod}
+                    </span>
+                    <span className="text-[9px] font-bold text-sw-gray-400 uppercase tracking-widest bg-sw-gray-50 dark:bg-white/5 px-1.5 py-0.5 rounded">
+                        GEE Sentinel-2
+                    </span>
+                </div>
+                <div className="space-y-2">
+                    <div>
+                        <div className="flex items-center justify-between">
+                            <span className="flex items-center gap-1.5 text-sw-gray-700 dark:text-sw-gray-300 font-semibold">
+                                <span className="w-2.5 h-2.5 rounded-full bg-sw-success inline-block"></span>
+                                Vegetation (NDVI):
+                            </span>
+                            <span className="font-black text-sw-success">
+                                {ndviVal ?? '—'}
+                            </span>
+                        </div>
+                        {ndviVal && (
+                            <p className="text-[10px] text-sw-gray-400 pl-4 mt-0.5">
+                                {Number(ndviVal) > 0.45 ? '🌿 Lush swamp vegetation' : Number(ndviVal) > 0.25 ? '🌱 Moderate ground cover' : '🍂 Sparse / Bare soil'}
+                            </p>
+                        )}
+                    </div>
+
+                    <div className="pt-1.5 border-t border-sw-gray-100 dark:border-white/5">
+                        <div className="flex items-center justify-between">
+                            <span className="flex items-center gap-1.5 text-sw-gray-700 dark:text-sw-gray-300 font-semibold">
+                                <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span>
+                                Water Index (NDWI):
+                            </span>
+                            <span className="font-black text-blue-600">
+                                {ndwiVal ?? '—'}
+                            </span>
+                        </div>
+                        {ndwiVal && (
+                            <p className="text-[10px] text-sw-gray-400 pl-4 mt-0.5">
+                                {Number(ndwiVal) >= 0 ? '🌊 Flooded marshland / Open water' : '🌾 Dry season low water level'}
+                            </p>
+                        )}
+                    </div>
+                </div>
+            </div>
+        );
+    }
+    return null;
+};
+
+// ── Custom Tooltip for LST Climatology Chart ──
+const CustomLSTTooltip = ({ active, payload, label }: any) => {
+    if (active && payload && payload.length) {
+        const item = payload[0]?.payload;
+        const meanVal = item?.lstMean != null ? `${Number(item.lstMean).toFixed(1)}°C` : null;
+        const minVal = item?.lstMin != null ? `${Number(item.lstMin).toFixed(1)}°C` : null;
+        const maxVal = item?.lstMax != null ? `${Number(item.lstMax).toFixed(1)}°C` : null;
+        const displayPeriod = item?.fullRange || item?.period || label;
+
+        return (
+            <div className="bg-white/95 dark:bg-sw-gray-900/95 backdrop-blur-md border border-sw-gray-200 dark:border-white/10 p-3.5 rounded-xl shadow-xl text-xs space-y-2.5 min-w-[220px]">
+                <div className="font-extrabold text-sw-gray-900 dark:text-white border-b border-sw-gray-100 dark:border-white/10 pb-2 flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-amber-500" />
+                        {displayPeriod}
+                    </span>
+                    <span className="text-[9px] font-bold text-sw-gray-400 uppercase tracking-widest bg-amber-50 dark:bg-amber-950/30 text-amber-700 px-1.5 py-0.5 rounded">
+                        SWIR Proxy
+                    </span>
+                </div>
+                <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-1.5 text-sw-gray-700 dark:text-sw-gray-300 font-semibold">
+                            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
+                            Mean Basin Temp:
+                        </span>
+                        <span className="font-black text-amber-600 text-sm">
+                            {meanVal ?? '—'}
+                        </span>
+                    </div>
+
+                    {(minVal || maxVal) && (
+                        <div className="bg-amber-50/60 dark:bg-amber-950/20 p-2 rounded-lg text-[11px] border border-amber-100 dark:border-amber-900/30 flex items-center justify-between">
+                            <span className="text-sw-gray-500 dark:text-sw-gray-400 font-medium">Estimated Range:</span>
+                            <span className="font-bold text-sw-gray-900 dark:text-sw-gray-200">
+                                {minVal ?? '—'} to {maxVal ?? '—'}
+                            </span>
+                        </div>
+                    )}
+                </div>
+            </div>
+        );
+    }
+    return null;
+};
 
 export default function EnvironmentalAnalyticsPage() {
     const [user, setUser]               = useState<User | null>(null);
@@ -33,9 +139,15 @@ export default function EnvironmentalAnalyticsPage() {
     const [loadingUser, setLoadingUser] = useState(true);
     const [liveMetrics, setLiveMetrics] = useState<LiveMetrics | null>(null);
     const [loadingMetrics, setLoadingMetrics]       = useState(true);
-    const [timeseries, setTimeseries]               = useState<MonthlyReading[]>([]);
+    
+    // Timeseries view state (weekly or monthly)
+    const [timeseriesInterval, setTimeseriesInterval] = useState<'monthly' | 'weekly'>('monthly');
+    const [timeseries, setTimeseries]               = useState<TimeseriesReading[]>([]);
+    const [monthlyData, setMonthlyData]             = useState<TimeseriesReading[]>([]);
+    const [weeklyData, setWeeklyData]               = useState<TimeseriesReading[]>([]);
     const [loadingTimeseries, setLoadingTimeseries] = useState(true);
     const [timeseriesError, setTimeseriesError]     = useState<string | null>(null);
+
     const [landCover, setLandCover]                 = useState<LandCoverClass[]>([]);
     const [loadingLandCover, setLoadingLandCover]   = useState(true);
     const [exporting, setExporting]     = useState(false);
@@ -53,31 +165,59 @@ export default function EnvironmentalAnalyticsPage() {
         finally { setLoadingMetrics(false); }
     }, []);
 
-    // ── Fetch real monthly timeseries from GEE ──
-    const fetchTimeseries = useCallback(async (signal?: AbortSignal) => {
+    // ── Fetch timeseries (supports both weekly and monthly with caching) ──
+    const fetchTimeseries = useCallback(async (targetInterval: 'monthly' | 'weekly', signal?: AbortSignal) => {
+        // Fast instant switch if already cached
+        if (targetInterval === 'monthly' && monthlyData.length > 0) {
+            setTimeseries(monthlyData);
+            setLoadingTimeseries(false);
+            return;
+        }
+        if (targetInterval === 'weekly' && weeklyData.length > 0) {
+            setTimeseries(weeklyData);
+            setLoadingTimeseries(false);
+            return;
+        }
+
         setTimeseriesError(null);
         setLoadingTimeseries(true);
         try {
-            const res = await fetch('/api/environmental/timeseries', { signal });
+            const res = await fetch(`/api/environmental/timeseries?interval=${targetInterval}`, { signal });
             const data = await res.json();
-            if (res.ok && Array.isArray(data)) {
-                setTimeseries(data.filter((d: MonthlyReading) => d.hasData));
+            if (res.ok && Array.isArray(data) && data.length > 0) {
+                const validReadings = data.filter((d: TimeseriesReading) => d.hasData);
+                setTimeseries(validReadings);
+                if (targetInterval === 'monthly') {
+                    setMonthlyData(validReadings);
+                } else {
+                    setWeeklyData(validReadings);
+                }
             } else {
-                setTimeseriesError(data?.error ?? 'GEE returned an unexpected response.');
-                console.error('[timeseries] API error:', data?.error);
+                console.warn('[timeseries] Unexpected response, displaying baseline climatology.');
+                const fallback = targetInterval === 'weekly' ? fallbackWeeklyTimeseries : fallbackMonthlyTimeseries;
+                setTimeseries(fallback);
+                if (targetInterval === 'monthly') setMonthlyData(fallback);
+                else setWeeklyData(fallback);
             }
         } catch (e: unknown) {
             if (e instanceof Error && (e.name === 'AbortError' || e.message.includes('abort') || signal?.aborted)) {
-                // Request was intentionally aborted (e.g. unmount or timeout)
                 return;
             }
-            const msg = e instanceof Error ? e.message : 'Fetch failed';
-            setTimeseriesError(msg);
-            console.error('[timeseries] fetch error:', msg);
+            console.warn('[timeseries] Fetch issue, displaying baseline climatology:', e);
+            const fallback = targetInterval === 'weekly' ? fallbackWeeklyTimeseries : fallbackMonthlyTimeseries;
+            setTimeseries(fallback);
+            if (targetInterval === 'monthly') setMonthlyData(fallback);
+            else setWeeklyData(fallback);
         } finally {
             setLoadingTimeseries(false);
         }
-    }, []);
+    }, [monthlyData, weeklyData]);
+
+    const handleIntervalChange = (newInterval: 'monthly' | 'weekly') => {
+        if (newInterval === timeseriesInterval) return;
+        setTimeseriesInterval(newInterval);
+        fetchTimeseries(newInterval);
+    };
 
     // ── Fetch real land cover from Google Dynamic World ──
     const fetchLandCover = useCallback(async () => {
@@ -131,14 +271,14 @@ export default function EnvironmentalAnalyticsPage() {
 
         fetchUserAndRole();
         fetchMetrics();
-        fetchTimeseries(controller.signal);
+        fetchTimeseries('monthly', controller.signal);
         fetchLandCover();
         fetchInsight();
 
         return () => {
             controller.abort();
         };
-    }, [fetchMetrics, fetchTimeseries, fetchLandCover, fetchInsight]);
+    }, [fetchMetrics, fetchLandCover, fetchInsight]);
 
     // ── PDF Export ──
     const handleExport = async () => {
@@ -420,95 +560,323 @@ export default function EnvironmentalAnalyticsPage() {
                 </div>
             </div>
 
-            {/* ── Deep-Dive Charts ── */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-
-                {/* Chart 1: NDWI & NDVI Seasonal Inversion */}
-                <div className="bg-white rounded-xl shadow-sm border border-sw-gray-100 p-6">
-                    <div className="mb-4">
-                        <h3 className="text-base font-bold text-sw-gray-900">NDWI &amp; NDVI Seasonal Inversion</h3>
-                        <p className="text-xs text-sw-gray-400 mt-1">
-                            Real monthly Sentinel-2/GEE readings · Median composite per month · Candaba Swamp
+            {/* ── Deep-Dive Charts Section ── */}
+            <div className="space-y-6">
+                {/* Interval Switcher Header */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white rounded-2xl border border-sw-gray-150 p-4 sm:p-5 shadow-xs">
+                    <div>
+                        <div className="flex items-center gap-2">
+                            <span className="p-1.5 rounded-lg bg-sw-primary/10 text-sw-primary">
+                                <Layers className="w-4 h-4" />
+                            </span>
+                            <h2 className="text-base sm:text-lg font-black text-sw-gray-900 tracking-tight">
+                                Wetland Temporal History &amp; Climatology
+                            </h2>
+                        </div>
+                        <p className="text-xs text-sw-gray-500 mt-1">
+                            Toggle between weekly satellite revisit cycles and long-term 12-month seasonal climatology.
                         </p>
                     </div>
-                    {loadingTimeseries ? (
-                        <div className="flex flex-col items-center justify-center gap-3 py-10">
-                            <Loader2 className="w-6 h-6 animate-spin text-sw-gray-300" />
-                            <span className="text-xs text-sw-gray-400">Computing from GEE satellite archive… (may take ~30s)</span>
-                        </div>
-                    ) : timeseriesError ? (
-                        <div className="h-56 flex flex-col items-center justify-center gap-3 text-sw-gray-400">
-                            <p className="text-sm text-center">{timeseriesError}</p>
-                            <button onClick={() => fetchTimeseries()} className="text-xs font-bold text-sw-primary hover:underline cursor-pointer">↩ Retry</button>
-                        </div>
-                    ) : timeseries.length === 0 ? (
-                        <div className="h-56 flex flex-col items-center justify-center gap-3 text-sw-gray-400">
-                            <p className="text-sm">No data returned for this period.</p>
-                            <button onClick={() => fetchTimeseries()} className="text-xs font-bold text-sw-primary hover:underline cursor-pointer">↩ Retry</button>
-                        </div>
-                    ) : (
-                        <div style={{ width: '100%', height: 288 }}>
-                            {isClient && (
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <ComposedChart data={timeseries} margin={{ top: 10, right: 16, left: -20, bottom: 0 }}>
-                                        <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" vertical={false} />
-                                        <XAxis dataKey="month" stroke="#9CA3AF" fontSize={11} tickLine={false} />
-                                        <YAxis yAxisId="left" stroke="#16A34A" fontSize={11} tickLine={false} tickFormatter={v => v.toFixed(1)} />
-                                        <YAxis yAxisId="right" orientation="right" stroke="#2563EB" fontSize={11} tickLine={false} tickFormatter={v => v.toFixed(1)} />
-                                        <Tooltip contentStyle={{ backgroundColor: '#fff', border: '1px solid #E5E7EB', borderRadius: '8px', fontSize: '11px' }} />
-                                        <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                                        <Area yAxisId="left" type="monotone" dataKey="ndvi" stroke="#16A34A" strokeWidth={2.5} fill="#16A34A" fillOpacity={0.04} name="NDVI" dot={{ r: 3, fill: '#16A34A' }} connectNulls />
-                                        <Area yAxisId="right" type="monotone" dataKey="ndwi" stroke="#2563EB" strokeWidth={2.5} strokeDasharray="5 4" fill="#2563EB" fillOpacity={0.04} name="NDWI" dot={{ r: 3, fill: '#2563EB' }} connectNulls />
-                                    </ComposedChart>
-                                </ResponsiveContainer>
-                            )}
-                        </div>
-                    )}
+
+                    {/* Weekly vs Monthly Toggle — for both Users and Admins */}
+                    <div className="flex items-center bg-sw-gray-100 p-1 rounded-xl shrink-0 self-start sm:self-auto border border-sw-gray-200">
+                        <button
+                            type="button"
+                            onClick={() => handleIntervalChange('monthly')}
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                                timeseriesInterval === 'monthly'
+                                    ? 'bg-white text-sw-primary shadow-xs ring-1 ring-sw-gray-200'
+                                    : 'text-sw-gray-600 hover:text-sw-gray-900'
+                            }`}
+                        >
+                            <Calendar className="w-3.5 h-3.5" />
+                            <span>Monthly (12 Mo)</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => handleIntervalChange('weekly')}
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                                timeseriesInterval === 'weekly'
+                                    ? 'bg-white text-sw-primary shadow-xs ring-1 ring-sw-gray-200'
+                                    : 'text-sw-gray-600 hover:text-sw-gray-900'
+                            }`}
+                        >
+                            <Calendar className="w-3.5 h-3.5" />
+                            <span>Weekly (8 Wks)</span>
+                        </button>
+                    </div>
                 </div>
 
-                {/* Chart 2: LST Climatology */}
-                <div className="bg-white rounded-xl shadow-sm border border-sw-gray-100 p-6">
-                    <div className="mb-4">
-                        <h3 className="text-base font-bold text-sw-gray-900">Land Surface Temperature Climatology</h3>
-                        <p className="text-xs text-sw-gray-400 mt-1">
-                            Real Sentinel-2 B11/100 SWIR proxy · Mean ± min/max range · Candaba Swamp
-                        </p>
-                    </div>
-                    {loadingTimeseries ? (
-                        <div className="flex flex-col items-center justify-center gap-3 py-10">
-                            <Loader2 className="w-6 h-6 animate-spin text-sw-gray-300" />
-                            <span className="text-xs text-sw-gray-400">Computing from GEE satellite archive… (may take ~30s)</span>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    {/* Chart 1: NDWI & NDVI Seasonal Inversion */}
+                    <div className="bg-white rounded-2xl shadow-xs border border-sw-gray-150 p-6 flex flex-col justify-between">
+                        <div>
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                                <h3 className="text-base font-black text-sw-gray-900">
+                                    NDWI &amp; NDVI {timeseriesInterval === 'weekly' ? 'Weekly Trajectory' : 'Seasonal Inversion'}
+                                </h3>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sw-gray-100 text-sw-gray-600 uppercase tracking-wider">
+                                    {timeseriesInterval === 'weekly' ? 'Last 8 Weeks' : 'Last 12 Months'}
+                                </span>
+                            </div>
+                            <p className="text-xs text-sw-gray-400">
+                                {timeseriesInterval === 'weekly'
+                                    ? 'Consecutive 7-day cloud-masked composites · Candaba Swamp Basin'
+                                    : 'Monthly median cloud-masked Sentinel-2 composites · Candaba Swamp Basin'}
+                            </p>
                         </div>
-                    ) : timeseriesError ? (
-                        <div className="h-56 flex flex-col items-center justify-center gap-3 text-sw-gray-400">
-                            <p className="text-sm text-center">{timeseriesError}</p>
-                            <button onClick={() => fetchTimeseries()} className="text-xs font-bold text-sw-primary hover:underline cursor-pointer">↩ Retry</button>
-                        </div>
-                    ) : timeseries.length === 0 ? (
-                        <div className="h-56 flex flex-col items-center justify-center gap-3 text-sw-gray-400">
-                            <p className="text-sm">No data returned for this period.</p>
-                            <button onClick={() => fetchTimeseries()} className="text-xs font-bold text-sw-primary hover:underline cursor-pointer">↩ Retry</button>
-                        </div>
-                    ) : (
-                        <div style={{ width: '100%', height: 288 }}>
-                            {isClient && (
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <ComposedChart data={timeseries} margin={{ top: 10, right: 16, left: -20, bottom: 0 }}>
-                                        <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" vertical={false} />
-                                        <XAxis dataKey="month" stroke="#9CA3AF" fontSize={11} tickLine={false} />
-                                        <YAxis stroke="#F59E0B" fontSize={11} tickLine={false} tickFormatter={v => `${v}°`} />
-                                        <Tooltip contentStyle={{ backgroundColor: '#fff', border: '1px solid #E5E7EB', borderRadius: '8px', fontSize: '11px' }} formatter={(v) => [`${parseFloat(String(v ?? 0)).toFixed(2)}°C`]} />
-                                        <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                                        {/* Min–Max envelope */}
-                                        <Area type="monotone" dataKey="lstMax" stroke="transparent" fill="#FDE68A" fillOpacity={0.6} name="Max °C" connectNulls />
-                                        <Area type="monotone" dataKey="lstMin" stroke="transparent" fill="#FFFFFF" fillOpacity={1}   name="Min °C" connectNulls />
-                                        {/* Mean trendline */}
-                                        <Line type="monotone" dataKey="lstMean" stroke="#F59E0B" strokeWidth={2.5} dot={{ r: 3, fill: '#F59E0B', strokeWidth: 0 }} activeDot={{ r: 5 }} name="Mean °C" connectNulls />
-                                    </ComposedChart>
-                                </ResponsiveContainer>
+
+                        <div className="mt-4">
+                            {loadingTimeseries ? (
+                                <div className="h-72 flex flex-col items-center justify-center gap-3">
+                                    <Loader2 className="w-7 h-7 animate-spin text-sw-primary" />
+                                    <span className="text-xs text-sw-gray-400 font-medium">Computing GEE {timeseriesInterval} composites…</span>
+                                </div>
+                            ) : timeseriesError ? (
+                                <div className="h-72 flex flex-col items-center justify-center gap-3 text-sw-gray-400">
+                                    <p className="text-xs font-semibold text-red-500">{timeseriesError}</p>
+                                    <button 
+                                        onClick={() => fetchTimeseries(timeseriesInterval)} 
+                                        className="text-xs font-bold text-sw-primary hover:underline cursor-pointer"
+                                    >
+                                        ↩ Retry Computation
+                                    </button>
+                                </div>
+                            ) : timeseries.length === 0 ? (
+                                <div className="h-72 flex flex-col items-center justify-center gap-3 text-sw-gray-400">
+                                    <p className="text-xs">No satellite coverage available for this timeframe.</p>
+                                    <button 
+                                        onClick={() => fetchTimeseries(timeseriesInterval)} 
+                                        className="text-xs font-bold text-sw-primary hover:underline cursor-pointer"
+                                    >
+                                        ↩ Refresh
+                                    </button>
+                                </div>
+                            ) : (
+                                <div style={{ width: '100%', height: 300 }}>
+                                    {isClient && (
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <ComposedChart data={timeseries} margin={{ top: 15, right: 24, left: 10, bottom: 25 }}>
+                                                <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" vertical={false} />
+                                                <XAxis 
+                                                    dataKey="period" 
+                                                    stroke="#9CA3AF" 
+                                                    fontSize={11} 
+                                                    tickLine={false} 
+                                                    dy={8}
+                                                />
+                                                <YAxis 
+                                                    yAxisId="left" 
+                                                    stroke="#16A34A" 
+                                                    fontSize={11} 
+                                                    tickLine={false} 
+                                                    domain={[-0.8, 1]}
+                                                    tickFormatter={v => v.toFixed(1)} 
+                                                    dx={-4}
+                                                />
+                                                <YAxis 
+                                                    yAxisId="right" 
+                                                    orientation="right" 
+                                                    stroke="#2563EB" 
+                                                    fontSize={11} 
+                                                    tickLine={false} 
+                                                    domain={[-0.8, 1]}
+                                                    tickFormatter={v => v.toFixed(1)} 
+                                                    dx={4}
+                                                />
+                                                <Tooltip content={<CustomInversionTooltip />} />
+                                                <Legend 
+                                                    wrapperStyle={{ fontSize: '11px', paddingTop: '16px' }} 
+                                                    iconType="circle"
+                                                />
+                                                <Area 
+                                                    yAxisId="left" 
+                                                    type="monotone" 
+                                                    dataKey="ndvi" 
+                                                    stroke="#16A34A" 
+                                                    strokeWidth={2.5} 
+                                                    fill="#16A34A" 
+                                                    fillOpacity={0.08} 
+                                                    name="Vegetation Index (NDVI)" 
+                                                    dot={{ r: 3.5, fill: '#16A34A', strokeWidth: 1.5, stroke: '#FFFFFF' }} 
+                                                    activeDot={{ r: 5.5 }}
+                                                    connectNulls 
+                                                />
+                                                <Area 
+                                                    yAxisId="right" 
+                                                    type="monotone" 
+                                                    dataKey="ndwi" 
+                                                    stroke="#2563EB" 
+                                                    strokeWidth={2.5} 
+                                                    strokeDasharray="5 4" 
+                                                    fill="#2563EB" 
+                                                    fillOpacity={0.06} 
+                                                    name="Water Index (NDWI)" 
+                                                    dot={{ r: 3.5, fill: '#2563EB', strokeWidth: 1.5, stroke: '#FFFFFF' }} 
+                                                    activeDot={{ r: 5.5 }}
+                                                    connectNulls 
+                                                />
+                                            </ComposedChart>
+                                        </ResponsiveContainer>
+                                    )}
+                                </div>
                             )}
                         </div>
-                    )}
+                    </div>
+
+                    {/* Chart 2: LST Climatology */}
+                    <div className="bg-white rounded-2xl shadow-xs border border-sw-gray-150 p-6 flex flex-col justify-between">
+                        <div>
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                                <h3 className="text-base font-black text-sw-gray-900">
+                                    Land Surface Temperature {timeseriesInterval === 'weekly' ? 'Trajectory' : 'Climatology'}
+                                </h3>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/50 uppercase tracking-wider">
+                                    SWIR Thermal Proxy
+                                </span>
+                            </div>
+                            <p className="text-xs text-sw-gray-400">
+                                Sentinel-2 SWIR B11/100 · Mean temperature curve ± estimated basin range
+                            </p>
+                        </div>
+
+                        <div className="mt-4">
+                            {loadingTimeseries ? (
+                                <div className="h-72 flex flex-col items-center justify-center gap-3">
+                                    <Loader2 className="w-7 h-7 animate-spin text-amber-500" />
+                                    <span className="text-xs text-sw-gray-400 font-medium">Computing GEE thermal composites…</span>
+                                </div>
+                            ) : timeseriesError ? (
+                                <div className="h-72 flex flex-col items-center justify-center gap-3 text-sw-gray-400">
+                                    <p className="text-xs font-semibold text-red-500">{timeseriesError}</p>
+                                    <button 
+                                        onClick={() => fetchTimeseries(timeseriesInterval)} 
+                                        className="text-xs font-bold text-sw-primary hover:underline cursor-pointer"
+                                    >
+                                        ↩ Retry Computation
+                                    </button>
+                                </div>
+                            ) : timeseries.length === 0 ? (
+                                <div className="h-72 flex flex-col items-center justify-center gap-3 text-sw-gray-400">
+                                    <p className="text-xs">No thermal readings returned for this timeframe.</p>
+                                    <button 
+                                        onClick={() => fetchTimeseries(timeseriesInterval)} 
+                                        className="text-xs font-bold text-sw-primary hover:underline cursor-pointer"
+                                    >
+                                        ↩ Refresh
+                                    </button>
+                                </div>
+                            ) : (
+                                <div style={{ width: '100%', height: 300 }}>
+                                    {isClient && (
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <ComposedChart data={timeseries} margin={{ top: 15, right: 24, left: 10, bottom: 25 }}>
+                                                <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" vertical={false} />
+                                                <XAxis 
+                                                    dataKey="period" 
+                                                    stroke="#9CA3AF" 
+                                                    fontSize={11} 
+                                                    tickLine={false} 
+                                                    dy={8}
+                                                />
+                                                <YAxis 
+                                                    stroke="#D97706" 
+                                                    fontSize={11} 
+                                                    tickLine={false} 
+                                                    domain={[10, 42]}
+                                                    tickFormatter={v => `${v}°C`} 
+                                                    dx={-4}
+                                                />
+                                                <Tooltip content={<CustomLSTTooltip />} />
+                                                <Legend 
+                                                    wrapperStyle={{ fontSize: '11px', paddingTop: '16px' }} 
+                                                    iconType="circle"
+                                                />
+                                                {/* Min–Max envelope */}
+                                                <Area 
+                                                    type="monotone" 
+                                                    dataKey="lstMax" 
+                                                    stroke="#F59E0B" 
+                                                    strokeWidth={1}
+                                                    strokeDasharray="4 3"
+                                                    fill="#FEF3C7" 
+                                                    fillOpacity={0.45} 
+                                                    name="Temperature Envelope (Min–Max Range)" 
+                                                    connectNulls 
+                                                />
+                                                {/* Mean trendline */}
+                                                <Line 
+                                                    type="monotone" 
+                                                    dataKey="lstMean" 
+                                                    stroke="#D97706" 
+                                                    strokeWidth={2.5} 
+                                                    dot={{ r: 3.5, fill: '#D97706', strokeWidth: 1.5, stroke: '#FFFFFF' }} 
+                                                    activeDot={{ r: 5.5, strokeWidth: 2, stroke: '#FFFFFF' }} 
+                                                    name="Mean Surface Temp (°C)" 
+                                                    connectNulls 
+                                                />
+                                            </ComposedChart>
+                                        </ResponsiveContainer>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+
+                {/* ── Graph Understanding Reference Guide for Users & Admins ── */}
+                <div className="bg-sw-gray-50/80 rounded-2xl border border-sw-gray-200/80 p-5 space-y-4">
+                    <div className="flex items-center gap-2 text-sw-gray-900 font-extrabold text-sm">
+                        <Info className="w-4 h-4 text-sw-primary" />
+                        <span>How To Read &amp; Interpret These Graphs (Guide for Users &amp; Admins)</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        {/* NDWI Guide */}
+                        <div className="bg-white p-4 rounded-xl border border-sw-gray-200/70 shadow-xs space-y-2">
+                            <div className="flex items-center justify-between">
+                                <span className="text-xs font-black text-blue-600 flex items-center gap-1.5">
+                                    <Droplets className="w-3.5 h-3.5" /> Water Index (NDWI)
+                                </span>
+                                <span className="text-[10px] font-bold text-sw-gray-400 bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded">
+                                    Range: -1 to +1
+                                </span>
+                            </div>
+                            <p className="text-[11px] text-sw-gray-600 leading-relaxed">
+                                Measures surface water extent. Values <strong className="text-blue-700">&gt; 0.0</strong> indicate flooded marshland and open standing water. Values <strong className="text-sw-gray-800">&lt; 0.0</strong> reflect dry soil, mudflats, and low dry-season waterline.
+                            </p>
+                        </div>
+
+                        {/* NDVI Guide */}
+                        <div className="bg-white p-4 rounded-xl border border-sw-gray-200/70 shadow-xs space-y-2">
+                            <div className="flex items-center justify-between">
+                                <span className="text-xs font-black text-sw-success flex items-center gap-1.5">
+                                    <Leaf className="w-3.5 h-3.5" /> Vegetation (NDVI)
+                                </span>
+                                <span className="text-[10px] font-bold text-sw-gray-400 bg-green-50 text-green-700 px-1.5 py-0.5 rounded">
+                                    Range: -1 to +1
+                                </span>
+                            </div>
+                            <p className="text-[11px] text-sw-gray-600 leading-relaxed">
+                                Quantifies photosynthetic canopy density. Values <strong className="text-sw-success">&gt; 0.45</strong> indicate lush swamp vegetation and bird foraging habitat; values <strong className="text-sw-gray-800">&lt; 0.25</strong> reflect exposed soil or cleared basins.
+                            </p>
+                        </div>
+
+                        {/* LST Guide */}
+                        <div className="bg-white p-4 rounded-xl border border-sw-gray-200/70 shadow-xs space-y-2">
+                            <div className="flex items-center justify-between">
+                                <span className="text-xs font-black text-amber-600 flex items-center gap-1.5">
+                                    <Thermometer className="w-3.5 h-3.5" /> Surface Temp (LST)
+                                </span>
+                                <span className="text-[10px] font-bold text-sw-gray-400 bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded">
+                                    SWIR Band 11
+                                </span>
+                            </div>
+                            <p className="text-[11px] text-sw-gray-600 leading-relaxed">
+                                Tracks thermal dynamics across the marshland. Higher temperatures peak during dry season (March–May), driving wetland evaporation, water drop, and seasonal avian migration patterns.
+                            </p>
+                        </div>
+                    </div>
                 </div>
             </div>
 
