@@ -332,11 +332,13 @@ export default function BirderLeaderboard({
             {/* Content States */}
             {loading ? (
                 <div className="space-y-6">
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <SkeletonLoader className="h-44 rounded-2xl" />
-                        <SkeletonLoader className="h-48 rounded-2xl" />
-                        <SkeletonLoader className="h-44 rounded-2xl" />
-                    </div>
+                    {showPodium && (
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <SkeletonLoader className="h-44 rounded-2xl" />
+                            <SkeletonLoader className="h-48 rounded-2xl" />
+                            <SkeletonLoader className="h-44 rounded-2xl" />
+                        </div>
+                    )}
                     <SkeletonLoader className="h-64 rounded-2xl" />
                 </div>
             ) : error ? (
