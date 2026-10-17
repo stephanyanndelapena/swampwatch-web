@@ -44,7 +44,11 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ error: selectError.message }, { status: 500 });
         }
 
-        return NextResponse.json(logs);
+        const headers: Record<string, string> = {};
+        if (statusFilter === 'accepted') {
+            headers['Cache-Control'] = 'public, s-maxage=15, stale-while-revalidate=60';
+        }
+        return NextResponse.json(logs, { headers });
     } catch (err: unknown) {
         console.error('API logs GET error:', err);
         const msg = err instanceof Error ? err.message : 'Internal Server Error';

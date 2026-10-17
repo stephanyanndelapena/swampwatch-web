@@ -171,10 +171,10 @@ export default function DashboardPage() {
         { refreshInterval: 1800000 }
     );
 
-    // Fetch local database sighting logs (same as geospatial page)
+    // Fetch local database sighting logs immediately for public accepted feed
     const { data: dbLogs } = useSWR<DatabaseSightingLog[]>(
-        token ? [`/api/ayuptrack/logs?status=accepted&refresh=${refreshTrigger}`, token] : null,
-        fetcherWithToken,
+        `/api/ayuptrack/logs?status=accepted&refresh=${refreshTrigger}`,
+        fetcher,
         {
             revalidateOnFocus: false,
             refreshInterval: 0
@@ -188,95 +188,97 @@ export default function DashboardPage() {
         ? calculateHealthScore(envData.ndvi, envData.ndwi, envData.lst)
         : null;
 
-    // Merge telemetry feeds into a unified pin layer array
-    const unifiedPins: UnifiedPin[] = [];
-
-    // 1. Process eBird sightings
-    if (Array.isArray(recentBirds)) {
-        recentBirds.forEach((bird, idx) => {
-            unifiedPins.push({
-                id: `ebird-${bird.subId || 's'}-${idx}`,
-                source: 'ebird',
-                lat: Number(bird.lat),
-                lng: Number(bird.lng),
-                commonName: bird.comName,
-                scientificName: bird.sciName,
-                count: bird.howMany || 1,
-                date: bird.obsDt,
-                location: bird.locName,
-            });
-        });
-    }
-
-    // 2. Process local database sighting logs
-    if (Array.isArray(dbLogs)) {
-        dbLogs.forEach((log, idx) => {
-            if (log.latitude !== null && log.latitude !== undefined && log.longitude !== null && log.longitude !== undefined) {
-                const lat = Number(log.latitude);
-                const lng = Number(log.longitude);
-                unifiedPins.push({
-                    id: `swampwatch-${log.id}-${idx}`,
-                    source: 'swampwatch',
-                    lat: lat,
-                    lng: lng,
-                    commonName: log.common_name,
-                    scientificName: log.scientific_name,
-                    count: 1,
-                    date: log.created_at,
-                    location: `Candaba Swamp (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-                    imageUrl: log.image_url,
-                    confidence: Number(log.confidence) || 0,
-                    description: log.description
+    // Memoize unified pin layer array to avoid re-aggregating on every render tick
+    const unifiedPins = useMemo<UnifiedPin[]>(() => {
+        const pins: UnifiedPin[] = [];
+        // 1. Process eBird sightings
+        if (Array.isArray(recentBirds)) {
+            recentBirds.forEach((bird, idx) => {
+                pins.push({
+                    id: `ebird-${bird.subId || 's'}-${idx}`,
+                    source: 'ebird',
+                    lat: Number(bird.lat),
+                    lng: Number(bird.lng),
+                    commonName: bird.comName,
+                    scientificName: bird.sciName,
+                    count: bird.howMany || 1,
+                    date: bird.obsDt,
+                    location: bird.locName,
                 });
-            }
-        });
-    }
+            });
+        }
+
+        // 2. Process local database sighting logs
+        if (Array.isArray(dbLogs)) {
+            dbLogs.forEach((log, idx) => {
+                if (log.latitude !== null && log.latitude !== undefined && log.longitude !== null && log.longitude !== undefined) {
+                    const lat = Number(log.latitude);
+                    const lng = Number(log.longitude);
+                    pins.push({
+                        id: `swampwatch-${log.id}-${idx}`,
+                        source: 'swampwatch',
+                        lat: lat,
+                        lng: lng,
+                        commonName: log.common_name,
+                        scientificName: log.scientific_name,
+                        count: 1,
+                        date: log.created_at,
+                        location: `Candaba Swamp (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+                        imageUrl: log.image_url,
+                        confidence: Number(log.confidence) || 0,
+                        description: log.description
+                    });
+                }
+            });
+        }
+        return pins;
+    }, [recentBirds, dbLogs]);
 
     const pinsCount = unifiedPins.length;
     const threatZonesCount = unifiedPins.filter(p => p.count >= alertThreshold).length;
     const heatmapCount = pinsCount;
 
-    // Merge observations into a unified list
-    const unifiedObs: UnifiedObservation[] = [];
-
-    // 1. Process eBird sightings
-    if (Array.isArray(recentBirds)) {
-        recentBirds.forEach((bird, idx) => {
-            unifiedObs.push({
-                id: `ebird-${bird.subId || 's'}-${idx}`,
-                source: 'ebird',
-                commonName: bird.comName,
-                scientificName: bird.sciName,
-                date: bird.obsDt,
-                count: bird.howMany || 1
+    // Memoize sorted observations list to eliminate sorting computations on each render
+    const sortedObservations = useMemo(() => {
+        const unifiedObs: UnifiedObservation[] = [];
+        // 1. Process eBird sightings
+        if (Array.isArray(recentBirds)) {
+            recentBirds.forEach((bird, idx) => {
+                unifiedObs.push({
+                    id: `ebird-${bird.subId || 's'}-${idx}`,
+                    source: 'ebird',
+                    commonName: bird.comName,
+                    scientificName: bird.sciName,
+                    date: bird.obsDt,
+                    count: bird.howMany || 1
+                });
             });
-        });
-    }
+        }
 
-    // 2. Process local database sighting logs
-    if (Array.isArray(dbLogs)) {
-        dbLogs.forEach((log, idx) => {
-            unifiedObs.push({
-                id: `swampwatch-${log.id}-${idx}`,
-                source: 'swampwatch',
-                commonName: log.common_name,
-                scientificName: log.scientific_name,
-                date: log.created_at,
-                count: 1,
-                imageUrl: log.image_url,
-                confidence: Number(log.confidence) || 0
+        // 2. Process local database sighting logs
+        if (Array.isArray(dbLogs)) {
+            dbLogs.forEach((log, idx) => {
+                unifiedObs.push({
+                    id: `swampwatch-${log.id}-${idx}`,
+                    source: 'swampwatch',
+                    commonName: log.common_name,
+                    scientificName: log.scientific_name,
+                    date: log.created_at,
+                    count: 1,
+                    imageUrl: log.image_url,
+                    confidence: Number(log.confidence) || 0
+                });
             });
+        }
+
+        return unifiedObs.sort((a, b) => {
+            const dateA = new Date(a.date).getTime();
+            const dateB = new Date(b.date).getTime();
+            return dateB - dateA;
         });
-    }
+    }, [recentBirds, dbLogs]);
 
-    // Sort unified observations by date descending
-    const sortedObservations = [...unifiedObs].sort((a, b) => {
-        const dateA = new Date(a.date).getTime();
-        const dateB = new Date(b.date).getTime();
-        return dateB - dateA;
-    });
-
-    const loadingObservations = !recentBirds && (token ? !dbLogs : false);
+    const loadingObservations = !recentBirds && !dbLogs;
 
     // Fetch active alert zones from Supabase
     const { data: alertZones, isValidating: loadingAlertZones } = useSWR<AlertZone[]>('alerts', async () => {

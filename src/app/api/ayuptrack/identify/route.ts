@@ -45,6 +45,40 @@ async function resolveVocalAudio(scientificName: string): Promise<string | null>
     return null;
 }
 
+function sanitizeInput(str: unknown, maxLength = 255): string {
+    if (typeof str !== 'string') return '';
+    return str
+        .replace(/<[^>]*>/g, '') // Strip HTML tags entirely to prevent XSS
+        .trim()
+        .slice(0, maxLength);
+}
+
+function isValidHttpUrl(stringUrl: string): boolean {
+    if (!stringUrl) return false;
+    try {
+        const url = new URL(stringUrl);
+        return url.protocol === 'http:' || url.protocol === 'https:';
+    } catch {
+        return false;
+    }
+}
+
+// In-memory sliding window rate limiter
+const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+function checkRateLimit(key: string, limit = 15, windowMs = 60000): boolean {
+    const now = Date.now();
+    const entry = rateLimitMap.get(key);
+    if (!entry || now > entry.resetAt) {
+        rateLimitMap.set(key, { count: 1, resetAt: now + windowMs });
+        return true;
+    }
+    if (entry.count >= limit) {
+        return false;
+    }
+    entry.count += 1;
+    return true;
+}
+
 interface BirdAnalysisResult {
     isBird: boolean;
     commonName?: string;
@@ -159,40 +193,84 @@ export async function POST(request: NextRequest) {
         // Pathway A: Direct JSON Ingestion (Mobile Dispatch / REST API)
         // ─────────────────────────────────────────────────────────────────────────
         if (contentType.includes('application/json')) {
+            // 1. Strict Authentication Guard: Require valid Bearer token and authenticated user
+            if (!user) {
+                return NextResponse.json({ 
+                    success: false, 
+                    error: 'Unauthorized: A valid Supabase authentication token is required to submit bird sightings.' 
+                }, { status: 401 });
+            }
+
+            // 2. Rate Limiting: Max 15 submissions per minute per user to prevent flooding
+            if (!checkRateLimit(`user:${user.id}`, 15, 60000)) {
+                return NextResponse.json({ 
+                    success: false, 
+                    error: 'Too Many Requests: Rate limit exceeded. Please wait a minute before submitting again.' 
+                }, { status: 429 });
+            }
+
             const body = await request.json();
             const {
-                user_id,
-                user_name,
                 image_url,
                 common_name,
                 scientific_name,
                 confidence,
                 description,
-                status,
                 latitude,
                 longitude,
                 vocal_url,
-                audio_url,
-                count
+                audio_url
             } = body;
 
-            if (!common_name || !scientific_name) {
-                return NextResponse.json({ success: false, error: 'Bad Request: Missing common_name or scientific_name' }, { status: 400 });
+            // 3. Strict Input Sanitization (strip HTML / XSS injection)
+            const cleanCommon = sanitizeInput(common_name, 100);
+            const cleanSci = sanitizeInput(scientific_name, 100);
+            const cleanDesc = sanitizeInput(description, 1500);
+
+            if (!cleanCommon || !cleanSci) {
+                return NextResponse.json({ success: false, error: 'Bad Request: Missing or invalid common_name or scientific_name' }, { status: 400 });
             }
 
+            // 4. Validate image URL format and protocol (block javascript: or malformed URLs)
+            let cleanImageUrl = '';
+            if (typeof image_url === 'string' && image_url.trim()) {
+                const trimmed = image_url.trim();
+                if (trimmed.startsWith('/') || isValidHttpUrl(trimmed)) {
+                    if (!trimmed.toLowerCase().startsWith('javascript:') && !trimmed.toLowerCase().startsWith('data:')) {
+                        cleanImageUrl = trimmed;
+                    }
+                }
+            }
+
+            // 5. User Identity Binding: Strictly use authenticated user credentials (never allow spoofing)
+            const authUserName = user.user_metadata?.full_name || 
+                                 user.user_metadata?.name || 
+                                 (user.email ? user.email.split('@')[0] : 'Community Birder');
+
+            // 6. Automated status check against the 216+ Candaba Swamp checklist
+            const isLocalSpecies = candabaBirds.some(bird => {
+                const lowerBird = bird.toLowerCase();
+                const matchesScientific = cleanSci && lowerBird.includes(cleanSci.toLowerCase());
+                const matchesCommon = cleanCommon && lowerBird.includes(cleanCommon.toLowerCase());
+                return matchesScientific || matchesCommon;
+            });
+
+            const isAdmin = user.user_metadata?.role === 'admin';
+            const determinedStatus = (isAdmin || isLocalSpecies) ? 'accepted' : 'pending';
+
             const payload = {
-                user_id: user_id || user?.id || null,
-                user_name: user_name || user?.user_metadata?.full_name || 'AyupTrack Ranger',
-                image_url: image_url || '',
-                common_name,
-                scientific_name,
-                confidence: Number(confidence) || 90.0,
-                description: description || '',
-                status: status || 'accepted',
+                user_id: user.id,
+                user_name: authUserName,
+                image_url: cleanImageUrl,
+                common_name: cleanCommon,
+                scientific_name: cleanSci,
+                confidence: Math.min(Math.max(Number(confidence) || 85.0, 0), 100),
+                description: cleanDesc,
+                status: determinedStatus,
                 latitude: latitude ? Number(latitude) : null,
                 longitude: longitude ? Number(longitude) : null,
-                vocal_url: vocal_url || audio_url || null,
-                audio_url: audio_url || vocal_url || null
+                vocal_url: (typeof vocal_url === 'string' && isValidHttpUrl(vocal_url)) ? vocal_url : null,
+                audio_url: (typeof audio_url === 'string' && isValidHttpUrl(audio_url)) ? audio_url : null
             };
 
             if (!payload.audio_url || !payload.vocal_url) {
@@ -217,18 +295,6 @@ export async function POST(request: NextRequest) {
                 console.error('JSON Sighting Insert Error:', insertError);
                 return NextResponse.json({ success: false, error: `Database Error: ${insertError.message}` }, { status: 500 });
             }
-
-            try {
-                await serviceClient.from('ayuptrack_logs').insert({
-                    species: payload.common_name,
-                    count: count || 1,
-                    habitat_type: 'Marshland',
-                    notes: payload.description,
-                    image_url: payload.image_url,
-                    latitude: payload.latitude,
-                    longitude: payload.longitude
-                });
-            } catch (e) {}
 
             return NextResponse.json({ success: true, log: logRecord });
         }
@@ -290,12 +356,17 @@ export async function POST(request: NextRequest) {
                 return NextResponse.json({ success: false, error: 'Failed to generate signed asset URL' }, { status: 500 });
             }
 
-            const payload = JSON.parse(logDataStr);
-            payload.image_url = signedData.signedUrl;
-
-            if (action === 'flag_existing') {
-                payload.status = 'rejected';
-            }
+            const parsed = JSON.parse(logDataStr);
+            const payload = {
+                ...parsed,
+                image_url: signedData.signedUrl,
+                user_id: user?.id || null,
+                user_name: user?.user_metadata?.full_name || user?.user_metadata?.name || (user?.email ? user.email.split('@')[0] : 'Community Birder'),
+                common_name: sanitizeInput(parsed.common_name, 100),
+                scientific_name: sanitizeInput(parsed.scientific_name, 100),
+                description: sanitizeInput(parsed.description, 1500),
+                status: action === 'flag_existing' ? 'rejected' : (parsed.status || 'accepted')
+            };
 
             delete payload.id;
             delete payload.created_at;
@@ -507,10 +578,10 @@ Return ONLY a valid JSON object matching this schema:
             user_id: user?.id || null,
             user_name: userName,
             image_url: uploadUrl,
-            common_name: analysis.commonName,
-            scientific_name: analysis.scientificName,
+            common_name: sanitizeInput(analysis.commonName, 100),
+            scientific_name: sanitizeInput(analysis.scientificName, 100),
             confidence: Number(analysis.confidence) || 0,
-            description: sightingDescription,
+            description: sanitizeInput(sightingDescription, 1500),
             status: sightingStatus,
             latitude: latitude,
             longitude: longitude,
@@ -533,18 +604,6 @@ Return ONLY a valid JSON object matching this schema:
                 console.error('Database Insert Error:', insertError);
                 return NextResponse.json({ success: false, error: `Database Error: ${insertError.message}` }, { status: 500 });
             }
-
-            try {
-                await serviceClient.from('ayuptrack_logs').insert({
-                    species: payload.common_name,
-                    count: 1,
-                    habitat_type: 'Marshland',
-                    notes: payload.description,
-                    image_url: payload.image_url,
-                    latitude: payload.latitude,
-                    longitude: payload.longitude
-                });
-            } catch (e) {}
 
             return NextResponse.json({
                 success: true,

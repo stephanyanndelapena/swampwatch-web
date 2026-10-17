@@ -21,6 +21,10 @@ export async function GET() {
         return NextResponse.json({
             total: data.numSpeciesAllTime || 216,
             newToday: 0 // Mocked for UI since we are using all-time stats
+        }, {
+            headers: {
+                'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800',
+            }
         });
     } catch (error: unknown) {
         const msg = error instanceof Error ? error.message : 'Internal Server Error';

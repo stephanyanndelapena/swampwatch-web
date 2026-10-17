@@ -15,19 +15,36 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
     useEffect(() => {
+        // Fast-path: read cached role synchronously on mount
+        const cachedRole = sessionStorage.getItem('sw_user_role');
+        if (cachedRole) {
+            setUserRole(cachedRole);
+            setLoading(false);
+        }
         const checkRole = async () => {
             try {
                 const supabase = createClient();
-                const { data: { user } } = await supabase.auth.getUser();
+                const { data: { session } } = await supabase.auth.getSession();
+                const user = session?.user;
                 if (user) {
+                    const metaRole = user.user_metadata?.role;
+                    if (metaRole) {
+                        setUserRole(metaRole);
+                        sessionStorage.setItem('sw_user_role', metaRole);
+                        setLoading(false);
+                    }
                     const { data: profile } = await supabase
                         .from('profiles')
                         .select('role')
                         .eq('id', user.id)
-                        .single();
-                    if (profile) {
+                        .maybeSingle();
+                    if (profile?.role) {
                         setUserRole(profile.role);
+                        sessionStorage.setItem('sw_user_role', profile.role);
                     }
+                } else {
+                    sessionStorage.removeItem('sw_user_role');
+                    setUserRole(null);
                 }
             } catch (e) {
                 console.error('Error checking user role for layout:', e);
@@ -41,7 +58,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     // If admin, keep the classic left sidebar layout with mobile drawer toggle
     if (!loading && userRole === 'admin') {
         return (
-            <div className="min-h-screen bg-sw-gray-50 dark:bg-sw-gray-950 flex flex-col lg:flex-row">
+            <div className="min-h-screen bg-sw-gray-50 dark:bg-sw-gray-950 flex flex-col lg:flex-row" suppressHydrationWarning>
                 {/* Mobile Admin Top Header */}
                 <div className="lg:hidden w-full bg-white dark:bg-[#1a1e26] border-b border-sw-gray-200 dark:border-white/10 px-4 h-16 flex items-center justify-between sticky top-0 z-40">
                     <Link href="/dashboard" className="flex items-center gap-2.5">
@@ -75,7 +92,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
 
     // Default for regular users and unauthenticated guests: Top Navbar layout
     return (
-        <div className="min-h-screen bg-sw-gray-50 dark:bg-sw-gray-950 flex flex-col">
+        <div className="min-h-screen bg-sw-gray-50 dark:bg-sw-gray-950 flex flex-col" suppressHydrationWarning>
             <Navbar />
             <main className="flex-1 w-full max-w-7xl mx-auto p-3 sm:p-6 lg:p-8 min-w-0">
                 {children}

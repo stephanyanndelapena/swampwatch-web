@@ -147,92 +147,116 @@ export interface LiveEnvironmentalResult {
     collection: string;
 }
 
+let cachedEnvironmentalData: { data: LiveEnvironmentalResult; timestamp: number } | null = null;
+let inflightEnvironmentalPromise: Promise<LiveEnvironmentalResult> | null = null;
+const ENV_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
 export async function getLiveEnvironmentalData(): Promise<LiveEnvironmentalResult> {
-    const geometry = getCandabaGeometry();
-    const now = ee.Date(Date.now());
-    const thirtyDaysAgo = now.advance(-30, 'day');
-    const oneHundredTwentyDaysAgo = now.advance(-120, 'day');
+    const nowTime = Date.now();
+    if (cachedEnvironmentalData && (nowTime - cachedEnvironmentalData.timestamp < ENV_CACHE_TTL_MS)) {
+        return cachedEnvironmentalData.data;
+    }
 
-    // 1. Current Sentinel-2 collection (last 30 days)
-    const currentCol = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
-        .filterBounds(geometry)
-        .filterDate(thirtyDaysAgo, now)
-        .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 50))
-        .sort('system:time_start', false);
+    if (inflightEnvironmentalPromise) {
+        return inflightEnvironmentalPromise;
+    }
 
-    // 2. Previous baseline Sentinel-2 collection (30 to 120 days ago)
-    const priorCol = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
-        .filterBounds(geometry)
-        .filterDate(oneHundredTwentyDaysAgo, thirtyDaysAgo)
-        .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 50))
-        .sort('system:time_start', false);
+    inflightEnvironmentalPromise = (async () => {
+        try {
+            const geometry = getCandabaGeometry();
+            const now = ee.Date(Date.now());
+            const thirtyDaysAgo = now.advance(-30, 'day');
+            const oneHundredTwentyDaysAgo = now.advance(-120, 'day');
 
-    const currentImg = computeIndices(currentCol.mosaic().clip(geometry));
-    const priorImg = computeIndices(priorCol.mosaic().clip(geometry));
+            // 1. Current Sentinel-2 collection (last 30 days)
+            const currentCol = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+                .filterBounds(geometry)
+                .filterDate(thirtyDaysAgo, now)
+                .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 50))
+                .sort('system:time_start', false);
 
-    // Combine current and prior stats into a single dictionary call for 100% real satellite-backed deltas
-    const currentStats = currentImg.reduceRegion({
-        reducer: ee.Reducer.mean(),
-        geometry,
-        scale: 20,
-        maxPixels: 1e9,
-        bestEffort: true,
-    });
+            // 2. Previous baseline Sentinel-2 collection (30 to 120 days ago)
+            const priorCol = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+                .filterBounds(geometry)
+                .filterDate(oneHundredTwentyDaysAgo, thirtyDaysAgo)
+                .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 50))
+                .sort('system:time_start', false);
 
-    const priorStats = priorImg.reduceRegion({
-        reducer: ee.Reducer.mean(),
-        geometry,
-        scale: 20,
-        maxPixels: 1e9,
-        bestEffort: true,
-    });
+            const currentImg = computeIndices(currentCol.mosaic().clip(geometry));
+            const priorImg = computeIndices(priorCol.mosaic().clip(geometry));
 
-    const firstImage = currentCol.first();
-    const dateString = ee.Date(firstImage.get('system:time_start')).format('YYYY-MM-dd');
-    const cloudCover = firstImage.get('CLOUDY_PIXEL_PERCENTAGE');
-
-    const combinedDict = ee.Dictionary({
-        cur_ndwi: currentStats.get('NDWI'),
-        cur_ndvi: currentStats.get('NDVI'),
-        cur_lst: currentStats.get('LST'),
-        prev_ndwi: priorStats.get('NDWI'),
-        prev_ndvi: priorStats.get('NDVI'),
-        prev_lst: priorStats.get('LST'),
-        image_date: dateString,
-        cloud_cover: cloudCover,
-    });
-
-    return new Promise((resolve, reject) => {
-        combinedDict.evaluate((res: Record<string, number | string>, error: string) => {
-            if (error) return reject(new Error(error));
-
-            const curNdwi = typeof res.cur_ndwi === 'number' ? res.cur_ndwi : 0;
-            const curNdvi = typeof res.cur_ndvi === 'number' ? res.cur_ndvi : 0;
-            const curLst = typeof res.cur_lst === 'number' ? res.cur_lst : 0;
-
-            const prevNdwi = typeof res.prev_ndwi === 'number' ? res.prev_ndwi : curNdwi;
-            const prevNdvi = typeof res.prev_ndvi === 'number' ? res.prev_ndvi : curNdvi;
-            const prevLst = typeof res.prev_lst === 'number' ? res.prev_lst : curLst;
-
-            const calcChange = (curr: number, prev: number) => {
-                if (!prev || prev === 0) return 0;
-                return ((curr - prev) / Math.abs(prev)) * 100;
-            };
-
-            resolve({
-                ndwi: Number(curNdwi.toFixed(2)),
-                ndvi: Number(curNdvi.toFixed(2)),
-                lst: Number(curLst.toFixed(1)),
-                ndwi_change: Number(calcChange(curNdwi, prevNdwi).toFixed(1)),
-                ndvi_change: Number(calcChange(curNdvi, prevNdvi).toFixed(1)),
-                lst_change: Number(calcChange(curLst, prevLst).toFixed(1)),
-                image_date: String(res.image_date || new Date().toISOString().split('T')[0]),
-                cloud_cover: typeof res.cloud_cover === 'number' ? Math.round(res.cloud_cover) : 0,
-                source: 'Sentinel-2/GEE',
-                collection: 'COPERNICUS/S2_SR_HARMONIZED'
+            // Combine current and prior stats into a single dictionary call for 100% real satellite-backed deltas
+            const currentStats = currentImg.reduceRegion({
+                reducer: ee.Reducer.mean(),
+                geometry,
+                scale: 20,
+                maxPixels: 1e9,
+                bestEffort: true,
             });
-        });
-    });
+
+            const priorStats = priorImg.reduceRegion({
+                reducer: ee.Reducer.mean(),
+                geometry,
+                scale: 20,
+                maxPixels: 1e9,
+                bestEffort: true,
+            });
+
+            const firstImage = currentCol.first();
+            const dateString = ee.Date(firstImage.get('system:time_start')).format('YYYY-MM-dd');
+            const cloudCover = firstImage.get('CLOUDY_PIXEL_PERCENTAGE');
+
+            const combinedDict = ee.Dictionary({
+                cur_ndwi: currentStats.get('NDWI'),
+                cur_ndvi: currentStats.get('NDVI'),
+                cur_lst: currentStats.get('LST'),
+                prev_ndwi: priorStats.get('NDWI'),
+                prev_ndvi: priorStats.get('NDVI'),
+                prev_lst: priorStats.get('LST'),
+                image_date: dateString,
+                cloud_cover: cloudCover,
+            });
+
+            const evaluated = await new Promise<LiveEnvironmentalResult>((resolve, reject) => {
+                combinedDict.evaluate((res: Record<string, number | string>, error: string) => {
+                    if (error) return reject(new Error(error));
+
+                    const curNdwi = typeof res.cur_ndwi === 'number' ? res.cur_ndwi : 0;
+                    const curNdvi = typeof res.cur_ndvi === 'number' ? res.cur_ndvi : 0;
+                    const curLst = typeof res.cur_lst === 'number' ? res.cur_lst : 0;
+
+                    const prevNdwi = typeof res.prev_ndwi === 'number' ? res.prev_ndwi : curNdwi;
+                    const prevNdvi = typeof res.prev_ndvi === 'number' ? res.prev_ndvi : curNdvi;
+                    const prevLst = typeof res.prev_lst === 'number' ? res.prev_lst : curLst;
+
+                    const calcChange = (curr: number, prev: number) => {
+                        if (!prev || prev === 0) return 0;
+                        return ((curr - prev) / Math.abs(prev)) * 100;
+                    };
+
+                    resolve({
+                        ndwi: Number(curNdwi.toFixed(2)),
+                        ndvi: Number(curNdvi.toFixed(2)),
+                        lst: Number(curLst.toFixed(1)),
+                        ndwi_change: Number(calcChange(curNdwi, prevNdwi).toFixed(1)),
+                        ndvi_change: Number(calcChange(curNdvi, prevNdvi).toFixed(1)),
+                        lst_change: Number(calcChange(curLst, prevLst).toFixed(1)),
+                        image_date: String(res.image_date || new Date().toISOString().split('T')[0]),
+                        cloud_cover: typeof res.cloud_cover === 'number' ? Math.round(res.cloud_cover) : 0,
+                        source: 'Sentinel-2/GEE',
+                        collection: 'COPERNICUS/S2_SR_HARMONIZED'
+                    });
+                });
+            });
+
+            cachedEnvironmentalData = { data: evaluated, timestamp: Date.now() };
+            return evaluated;
+        } finally {
+            inflightEnvironmentalPromise = null;
+        }
+    })();
+
+    return inflightEnvironmentalPromise;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

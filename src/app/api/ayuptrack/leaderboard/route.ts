@@ -173,6 +173,10 @@ export async function GET() {
             totalLoggers: leaderboard.length,
             speciesCounts,
             leaderboard,
+        }, {
+            headers: {
+                'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
+            }
         });
 
     } catch (err: unknown) {

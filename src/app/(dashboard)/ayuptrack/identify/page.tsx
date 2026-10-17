@@ -2,7 +2,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import useSWR from 'swr';
 import { Bird, Check, Flag, AlertTriangle, Clock, X, Upload, Activity, Database, FileText, Volume2, Music, LogIn, UserPlus, Trash2, CheckCircle, CheckCircle2, Edit3, ShieldAlert } from 'lucide-react';
@@ -411,10 +411,20 @@ export default function AyupTrackIdentifyPage() {
         ? Math.round(acceptedLogs.reduce((acc, log) => acc + Number(log.confidence), 0) / acceptedLogs.length)
         : 0;
 
+    // Pre-indexed fast lookup cache for species counts across SwampWatch and eBird
+    const speciesCountLookup = useMemo(() => {
+        return new Map<string, { total: number; swampwatch: number; ebird: number }>();
+    }, [acceptedLogs, ebirdSightings]);
+
     // Helper to calculate total community logs for a specific species across SwampWatch and eBird
-    const getSpeciesLogCount = (commonName: string, sciName?: string) => {
+    const getSpeciesLogCount = useCallback((commonName: string, sciName?: string) => {
         const cLower = commonName.toLowerCase().trim();
         const sLower = (sciName || '').toLowerCase().trim();
+        const key = `${cLower}__${sLower}`;
+
+        if (speciesCountLookup.has(key)) {
+            return speciesCountLookup.get(key)!;
+        }
 
         // 1. SwampWatch logs count
         let swampwatch = 0;
@@ -442,9 +452,10 @@ export default function AyupTrackIdentifyPage() {
             }).reduce((acc, curr) => acc + (typeof curr.howMany === 'number' && curr.howMany > 0 ? curr.howMany : 1), 0);
         }
 
-        const total = swampwatch + ebird;
-        return { total, swampwatch, ebird };
-    };
+        const result = { total: swampwatch + ebird, swampwatch, ebird };
+        speciesCountLookup.set(key, result);
+        return result;
+    }, [acceptedLogs, ebirdSightings, speciesCountLookup]);
 
     // Drag and Drop Handlers
     const handleDrag = (e: React.DragEvent) => {

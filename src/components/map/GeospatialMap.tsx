@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { MapContainer, TileLayer, Polygon, Marker, Popup, Circle, LayerGroup, Tooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
 
 export interface UnifiedPin {
@@ -254,6 +255,8 @@ function AutoFitBounds({ pins }: { pins: UnifiedPin[] }) {
     return null;
 }
 
+const clientTileUrlCache = new Map<string, string>();
+
 export default function GeospatialMap({
     layer,
     opacity,
@@ -271,23 +274,25 @@ export default function GeospatialMap({
         let isMounted = true;
 
         if (layer === 'none') {
-            Promise.resolve().then(() => {
-                if (isMounted) setTileUrl(null);
-            });
+            setTileUrl(null);
+            setLoading(false);
             return;
         }
 
-        Promise.resolve().then(() => {
-            if (isMounted) {
-                setLoading(true);
-                setTileUrl(null); // Clear previous overlay to avoid visual lag
-            }
-        });
+        // Instant switch if already cached on client
+        if (clientTileUrlCache.has(layer)) {
+            setTileUrl(clientTileUrlCache.get(layer)!);
+            setLoading(false);
+            return;
+        }
+
+        setLoading(true);
 
         fetch(`/api/map-tiles?layer=${layer}`)
             .then(res => res.json())
             .then(data => {
                 if (isMounted && data.urlFormat) {
+                    clientTileUrlCache.set(layer, data.urlFormat);
                     setTileUrl(data.urlFormat);
                 }
             })

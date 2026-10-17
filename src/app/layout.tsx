@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
-import 'leaflet/dist/leaflet.css';
-
 
 const inter = Inter({
     variable: "--font-inter",
     subsets: ["latin"],
     weight: ["300", "400", "500", "600", "700", "800"],
+    display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -21,6 +20,7 @@ export const metadata: Metadata = {
     },
 };
 
+import Script from "next/script";
 import ThemeSyncer from "@/components/layout/ThemeSyncer";
 
 export default function RootLayout({
@@ -31,21 +31,25 @@ export default function RootLayout({
     return (
         <html lang="en" className={`${inter.variable} h-full antialiased`} suppressHydrationWarning>
             <head>
-                <script dangerouslySetInnerHTML={{ __html: `
-                    (function() {
-                        try {
-                            var local = localStorage.getItem('swampwatch_settings');
-                            if (local) {
-                                var settings = JSON.parse(local);
-                                if (settings.theme === 'dark') {
-                                    document.documentElement.classList.add('dark');
-                                } else {
-                                    document.documentElement.classList.remove('dark');
+                <Script
+                    id="swampwatch-theme-init"
+                    strategy="beforeInteractive"
+                    dangerouslySetInnerHTML={{
+                        __html: `
+                            try {
+                                var local = localStorage.getItem('swampwatch_settings');
+                                if (local) {
+                                    var settings = JSON.parse(local);
+                                    if (settings.theme === 'dark') {
+                                        document.documentElement.classList.add('dark');
+                                    } else {
+                                        document.documentElement.classList.remove('dark');
+                                    }
                                 }
-                            }
-                        } catch (e) {}
-                    })();
-                `}} />
+                            } catch (e) {}
+                        `
+                    }}
+                />
             </head>
             <body className="min-h-full flex flex-col font-sans">
                 <ThemeSyncer />

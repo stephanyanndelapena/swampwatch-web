@@ -70,7 +70,8 @@ export default function Navbar() {
     useEffect(() => {
         const fetchUser = async () => {
             const supabase = createClient();
-            const { data: { user: authUser } } = await supabase.auth.getUser();
+            const { data: { session } } = await supabase.auth.getSession();
+            const authUser = session?.user;
             if (authUser) {
                 setUser(authUser);
                 const name = authUser.user_metadata?.full_name || 'SwampWatch User';
@@ -106,7 +107,7 @@ export default function Navbar() {
         };
 
         fetchQuota();
-        const interval = setInterval(fetchQuota, 8000);
+        const interval = setInterval(fetchQuota, 45000); // 45s throttle
         return () => clearInterval(interval);
     }, [pathname, user]);
 

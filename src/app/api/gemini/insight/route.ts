@@ -10,34 +10,40 @@ export const dynamic = 'force-dynamic';
 const apiKey = process.env.GEMINI_API_KEY || '';
 const genAI = new GoogleGenerativeAI(apiKey);
 
+let inMemoryInsight: { insight: string; basedOn: unknown; lastCacheTime: number } | null = null;
 const CACHE_FILE = path.join(process.cwd(), '.gemini_insight_cache.json');
-const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes cache
+const CACHE_DURATION = 15 * 60 * 1000; // 15 minutes cache
 
 function getCache() {
+    const now = Date.now();
+    if (inMemoryInsight && (now - inMemoryInsight.lastCacheTime < CACHE_DURATION)) {
+        return inMemoryInsight;
+    }
     try {
         if (fs.existsSync(CACHE_FILE)) {
             const data = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
-            const now = Date.now();
             if (data.insight && (now - data.lastCacheTime < CACHE_DURATION)) {
+                inMemoryInsight = data;
                 return data;
             }
         }
     } catch (e) {
-        console.error('Failed to read insight cache file:', e);
+        // file system might be read-only in some environments
     }
     return null;
 }
 
 function setCache(insight: string, basedOn: unknown) {
+    const data = {
+        insight,
+        basedOn,
+        lastCacheTime: Date.now()
+    };
+    inMemoryInsight = data;
     try {
-        const data = {
-            insight,
-            basedOn,
-            lastCacheTime: Date.now()
-        };
         fs.writeFileSync(CACHE_FILE, JSON.stringify(data), 'utf8');
     } catch (e) {
-        console.error('Failed to write insight cache file:', e);
+        // silent fallback if read-only
     }
 }
 
@@ -57,12 +63,16 @@ export async function GET() {
 
         const cached = getCache();
         if (cached) {
-            console.log('Returning cached Gemini Ecosystem Health Insight from file');
+            console.log('Returning cached Gemini Ecosystem Health Insight');
             return NextResponse.json({
                 insight: cached.insight,
                 basedOn: cached.basedOn,
                 generatedAt: new Date(cached.lastCacheTime).toISOString(),
                 cached: true
+            }, {
+                headers: {
+                    'Cache-Control': 'public, s-maxage=900, stale-while-revalidate=3600',
+                }
             });
         }
 
@@ -140,6 +150,10 @@ Ensure you write 3 full sentences that end with periods. Do not cut off mid-sent
             insight: insightText,
             basedOn: basedOnData,
             generatedAt: new Date().toISOString()
+        }, {
+            headers: {
+                'Cache-Control': 'public, s-maxage=900, stale-while-revalidate=3600',
+            }
         });
     } catch (error: unknown) {
         console.error('Gemini Error:', error);
