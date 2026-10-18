@@ -25,7 +25,6 @@ export default function DataPrivacyModal({
     const [acknowledged, setAcknowledged] = useState(false);
 
     useEffect(() => {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
         setMounted(true);
     }, []);
 
