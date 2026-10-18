@@ -8,9 +8,23 @@ export async function GET(request: Request) {
 
     if (code) {
         const supabase = await createClient();
-        const { error } = await supabase.auth.exchangeCodeForSession(code);
+        const { data, error } = await supabase.auth.exchangeCodeForSession(code);
 
         if (!error) {
+            try {
+                if (data?.user && !data.user.user_metadata?.data_privacy_accepted) {
+                    await supabase.auth.updateUser({
+                        data: {
+                            data_privacy_accepted: true,
+                            data_privacy_accepted_at: new Date().toISOString(),
+                            data_privacy_consent_method: 'google_oauth',
+                        },
+                    });
+                }
+            } catch (metaErr) {
+                console.error('Error recording OAuth data privacy acceptance:', metaErr);
+            }
+
             return NextResponse.redirect(`${origin}${next}`);
         }
     }

@@ -30,7 +30,6 @@ export default function RegisterPage() {
     // Data Privacy Modal & Acceptance State
     const [privacyAccepted, setPrivacyAccepted] = useState(false);
     const [showPrivacyModal, setShowPrivacyModal] = useState(false);
-    const [pendingGoogleSignIn, setPendingGoogleSignIn] = useState(false);
 
     const [touched, setTouched] = useState<Record<string, boolean>>({});
     const [validations, setValidations] = useState<Record<string, FieldValidation>>({});
@@ -130,19 +129,6 @@ export default function RegisterPage() {
     const handleAcceptPrivacy = async () => {
         setPrivacyAccepted(true);
         setShowPrivacyModal(false);
-
-        if (pendingGoogleSignIn) {
-            setPendingGoogleSignIn(false);
-            // Initiate Google sign in
-            const supabase = createClient();
-            await supabase.auth.signInWithOAuth({
-                provider: 'google',
-                options: {
-                    redirectTo: `${window.location.origin}/auth/callback?next=/dashboard`,
-                },
-            });
-            return;
-        }
 
         // If form fields are ready, execute registration directly
         if (isFormValid()) {
@@ -294,15 +280,9 @@ export default function RegisterPage() {
 
                 <GoogleSignInButton
                     label="Sign up with Google"
-                    onBeforeSignIn={() => {
-                        if (!privacyAccepted) {
-                            setPendingGoogleSignIn(true);
-                            setShowPrivacyModal(true);
-                            showToast('info', 'Please review and accept the Data Privacy Notice to sign up.');
-                            return false;
-                        }
-                        return true;
-                    }}
+                    requirePrivacyConsent={!privacyAccepted}
+                    onPrivacyAccepted={() => setPrivacyAccepted(true)}
+                    showPrivacyCaption={false}
                 />
 
                 {/* Login link */}
@@ -320,11 +300,9 @@ export default function RegisterPage() {
             {/* Data Privacy Modal */}
             <DataPrivacyModal
                 isOpen={showPrivacyModal}
-                onClose={() => {
-                    setShowPrivacyModal(false);
-                    setPendingGoogleSignIn(false);
-                }}
+                onClose={() => setShowPrivacyModal(false)}
                 onAccept={handleAcceptPrivacy}
+                authMethod="register"
                 isSubmitting={loading}
             />
         </AuthLayout>

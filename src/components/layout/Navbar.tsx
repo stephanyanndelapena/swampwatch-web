@@ -92,7 +92,13 @@ export default function Navbar() {
 
         const fetchQuota = async () => {
             try {
-                const res = await fetch('/api/ayuptrack/quota');
+                const supabase = createClient();
+                const { data: { session } } = await supabase.auth.getSession();
+                const headers: Record<string, string> = { 'Cache-Control': 'no-cache' };
+                if (session?.access_token) {
+                    headers['Authorization'] = `Bearer ${session.access_token}`;
+                }
+                const res = await fetch('/api/ayuptrack/quota', { headers });
                 const data = await res.json();
                 if (data.success) {
                     setQuota({
