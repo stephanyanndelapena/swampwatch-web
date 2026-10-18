@@ -6,12 +6,18 @@ import { showToast } from './Toast';
 
 interface GoogleSignInButtonProps {
     label?: string;
+    onBeforeSignIn?: () => boolean | Promise<boolean>;
 }
 
-export default function GoogleSignInButton({ label = 'Sign in with Google' }: GoogleSignInButtonProps) {
+export default function GoogleSignInButton({ label = 'Sign in with Google', onBeforeSignIn }: GoogleSignInButtonProps) {
     const [loading, setLoading] = useState(false);
 
     const handleGoogleSignIn = async () => {
+        if (onBeforeSignIn) {
+            const canProceed = await onBeforeSignIn();
+            if (!canProceed) return;
+        }
+
         setLoading(true);
         try {
             const supabase = createClient();

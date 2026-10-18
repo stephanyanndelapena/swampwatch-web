@@ -6,6 +6,7 @@ import AuthLayout from '@/components/ui/AuthLayout';
 import FormInput from '@/components/ui/FormInput';
 import PasswordStrengthIndicator from '@/components/ui/PasswordStrength';
 import GoogleSignInButton from '@/components/ui/GoogleSignInButton';
+import DataPrivacyModal from '@/components/ui/DataPrivacyModal';
 import { showToast } from '@/components/ui/Toast';
 import { createClient } from '@/app/lib/supabase/client';
 import {
@@ -25,6 +26,11 @@ export default function RegisterPage() {
     const [confirmPassword, setConfirmPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [success, setSuccess] = useState(false);
+
+    // Data Privacy Modal & Acceptance State
+    const [privacyAccepted, setPrivacyAccepted] = useState(false);
+    const [showPrivacyModal, setShowPrivacyModal] = useState(false);
+    const [pendingGoogleSignIn, setPendingGoogleSignIn] = useState(false);
 
     const [touched, setTouched] = useState<Record<string, boolean>>({});
     const [validations, setValidations] = useState<Record<string, FieldValidation>>({});
@@ -67,18 +73,7 @@ export default function RegisterPage() {
         );
     };
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-
-        // Touch all fields
-        const allFields = ['fullName', 'email', 'password', 'confirmPassword'];
-        const newTouched: Record<string, boolean> = {};
-        allFields.forEach((f) => (newTouched[f] = true));
-        setTouched(newTouched);
-        allFields.forEach((f) => validate(f));
-
-        if (!isFormValid()) return;
-
+    const executeRegistration = async () => {
         setLoading(true);
         try {
             const supabase = createClient();
@@ -88,6 +83,8 @@ export default function RegisterPage() {
                 options: {
                     data: {
                         full_name: fullName.trim(),
+                        data_privacy_accepted: true,
+                        data_privacy_accepted_at: new Date().toISOString(),
                     },
                     emailRedirectTo: `${window.location.origin}/auth/callback?next=/dashboard`,
                 },
@@ -106,6 +103,52 @@ export default function RegisterPage() {
         } catch {
             showToast('error', 'An unexpected error occurred. Please try again.');
             setLoading(false);
+        }
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+
+        // Touch all fields
+        const allFields = ['fullName', 'email', 'password', 'confirmPassword'];
+        const newTouched: Record<string, boolean> = {};
+        allFields.forEach((f) => (newTouched[f] = true));
+        setTouched(newTouched);
+        allFields.forEach((f) => validate(f));
+
+        if (!isFormValid()) return;
+
+        // If data privacy hasn't been accepted yet, show the Data Privacy modal
+        if (!privacyAccepted) {
+            setShowPrivacyModal(true);
+            return;
+        }
+
+        await executeRegistration();
+    };
+
+    const handleAcceptPrivacy = async () => {
+        setPrivacyAccepted(true);
+        setShowPrivacyModal(false);
+
+        if (pendingGoogleSignIn) {
+            setPendingGoogleSignIn(false);
+            // Initiate Google sign in
+            const supabase = createClient();
+            await supabase.auth.signInWithOAuth({
+                provider: 'google',
+                options: {
+                    redirectTo: `${window.location.origin}/auth/callback?next=/dashboard`,
+                },
+            });
+            return;
+        }
+
+        // If form fields are ready, execute registration directly
+        if (isFormValid()) {
+            await executeRegistration();
+        } else {
+            showToast('info', 'Data privacy accepted. Please complete the form to create your account.');
         }
     };
 
@@ -199,6 +242,34 @@ export default function RegisterPage() {
                     autoComplete="new-password"
                 />
 
+                {/* Data Privacy Agreement Checkbox */}
+                <div className="pt-1 pb-1">
+                    <label className="flex items-start gap-2.5 cursor-pointer group select-none">
+                        <input
+                            id="register-privacy-checkbox"
+                            type="checkbox"
+                            checked={privacyAccepted}
+                            onChange={(e) => setPrivacyAccepted(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 rounded border-sw-gray-300 dark:border-sw-gray-600 text-sw-primary focus:ring-sw-primary/20 accent-sw-primary cursor-pointer transition-colors"
+                        />
+                        <span className="text-xs text-sw-gray-600 dark:text-sw-gray-400 leading-normal">
+                            I have read and agree to the{' '}
+                            <button
+                                type="button"
+                                onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setShowPrivacyModal(true);
+                                }}
+                                className="font-semibold text-sw-primary hover:text-sw-primary-dark underline underline-offset-2 transition-colors cursor-pointer"
+                            >
+                                Data Privacy Notice
+                            </button>
+                            {' '}under RA 10173.
+                        </span>
+                    </label>
+                </div>
+
                 {/* Submit */}
                 <button
                     type="submit"
@@ -221,7 +292,18 @@ export default function RegisterPage() {
                     </div>
                 </div>
 
-                <GoogleSignInButton label="Sign up with Google" />
+                <GoogleSignInButton
+                    label="Sign up with Google"
+                    onBeforeSignIn={() => {
+                        if (!privacyAccepted) {
+                            setPendingGoogleSignIn(true);
+                            setShowPrivacyModal(true);
+                            showToast('info', 'Please review and accept the Data Privacy Notice to sign up.');
+                            return false;
+                        }
+                        return true;
+                    }}
+                />
 
                 {/* Login link */}
                 <p className="text-center text-sm text-sw-gray-500 mt-6">
@@ -234,6 +316,17 @@ export default function RegisterPage() {
                     </Link>
                 </p>
             </form>
+
+            {/* Data Privacy Modal */}
+            <DataPrivacyModal
+                isOpen={showPrivacyModal}
+                onClose={() => {
+                    setShowPrivacyModal(false);
+                    setPendingGoogleSignIn(false);
+                }}
+                onAccept={handleAcceptPrivacy}
+                isSubmitting={loading}
+            />
         </AuthLayout>
     );
 }
