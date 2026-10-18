@@ -16,7 +16,7 @@ interface GoogleSignInButtonProps {
 export default function GoogleSignInButton({
     label = 'Sign in with Google',
     onBeforeSignIn,
-    requirePrivacyConsent = true,
+    requirePrivacyConsent = false,
     onPrivacyAccepted,
     showPrivacyCaption = true,
 }: GoogleSignInButtonProps) {
@@ -57,6 +57,13 @@ export default function GoogleSignInButton({
 
     const handleAcceptPrivacy = async () => {
         setShowPrivacyModal(false);
+        // Record client-side pre-consent cookie so /auth/callback knows consent was granted during sign-up
+        try {
+            document.cookie = 'swampwatch_privacy_accepted=true; path=/; max-age=600; SameSite=Lax';
+        } catch (e) {
+            console.warn('Could not set pre-consent cookie:', e);
+        }
+
         if (onPrivacyAccepted) {
             onPrivacyAccepted();
         }
@@ -86,13 +93,13 @@ export default function GoogleSignInButton({
 
             {showPrivacyCaption && (
                 <p className="text-[11px] text-center text-sw-gray-500 dark:text-sw-gray-400 mt-2 leading-relaxed">
-                    By signing in with Google, you agree to our{' '}
+                    Protected under the Philippine{' '}
                     <button
                         type="button"
                         onClick={() => setShowPrivacyModal(true)}
                         className="font-medium text-sw-primary dark:text-red-400 hover:underline underline-offset-2 cursor-pointer"
                     >
-                        Data Privacy Notice (RA 10173)
+                        Data Privacy Act of 2012 (RA 10173)
                     </button>
                     .
                 </p>
