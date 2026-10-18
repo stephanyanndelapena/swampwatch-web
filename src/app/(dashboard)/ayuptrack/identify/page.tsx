@@ -12,6 +12,7 @@ import SkeletonLoader from '@/components/ui/SkeletonLoader';
 import { showToast } from '@/components/ui/Toast';
 import BirdDetailModal from '@/components/ui/BirdDetailModal';
 import { resolveMedia } from '@/lib/media/aggregator';
+import { getSafeAudioUrl } from '@/lib/audioUtils';
 
 const fetcherPublic = async (url: string) => {
     const res = await fetch(url, {
@@ -1183,7 +1184,22 @@ export default function AyupTrackIdentifyPage() {
                                             </span>
                                             <div className="flex items-center gap-2 bg-white p-2.5 rounded-xl border border-sw-gray-150 shadow-sm mt-1">
                                                 <Volume2 className="w-4 h-4 text-sw-gray-500 shrink-0" />
-                                                <audio src={classificationResult.vocal_url} controls className="h-8 flex-1 text-xs" />
+                                                {(() => {
+                                                    const safeUrl = getSafeAudioUrl(classificationResult.vocal_url);
+                                                    return (
+                                                        <audio 
+                                                            src={safeUrl || undefined} 
+                                                            controls 
+                                                            playsInline
+                                                            preload="metadata"
+                                                            className="h-8 flex-1 text-xs" 
+                                                        >
+                                                            {safeUrl && <source src={safeUrl} type="audio/mpeg" />}
+                                                            {safeUrl && <source src={safeUrl} type="audio/wav" />}
+                                                            Your browser does not support audio playback.
+                                                        </audio>
+                                                    );
+                                                })()}
                                             </div>
                                         </div>
                                     )}

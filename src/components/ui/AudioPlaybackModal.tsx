@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { X, Volume2, Music } from 'lucide-react';
+import { getSafeAudioUrl } from '@/lib/audioUtils';
 
 interface AudioPlaybackModalProps {
     isOpen: boolean;
@@ -101,13 +102,23 @@ export default function AudioPlaybackModal({
                                 <span className="w-1 bg-[#7B0000]/80 rounded-full animate-pulse h-8 delay-300" />
                                 <span className="w-1 bg-[#7B0000]/80 rounded-full animate-pulse h-5 delay-500" />
                             </div>
-                            <audio 
-                                ref={audioRef}
-                                src={vocalUrl} 
-                                controls 
-                                autoPlay 
-                                className="w-full h-9"
-                            />
+                            {(() => {
+                                const safeUrl = getSafeAudioUrl(vocalUrl);
+                                return (
+                                    <audio 
+                                        ref={audioRef}
+                                        src={safeUrl || undefined} 
+                                        controls 
+                                        playsInline
+                                        preload="metadata"
+                                        className="w-full h-9"
+                                    >
+                                        {safeUrl && <source src={safeUrl} type="audio/mpeg" />}
+                                        {safeUrl && <source src={safeUrl} type="audio/wav" />}
+                                        Your browser does not support audio playback.
+                                    </audio>
+                                );
+                            })()}
                         </div>
                     ) : (
                         <div className="flex flex-col items-center text-center gap-2">
