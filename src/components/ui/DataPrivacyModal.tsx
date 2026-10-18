@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ShieldCheck, X, FileText, CheckCircle2, Lock, Eye, AlertCircle, ArrowDown } from 'lucide-react';
+import { ShieldCheck, X, CheckCircle2, Lock, Eye, AlertCircle } from 'lucide-react';
 
 interface DataPrivacyModalProps {
     isOpen: boolean;
@@ -22,22 +22,12 @@ export default function DataPrivacyModal({
     actionLabel,
 }: DataPrivacyModalProps) {
     const [mounted, setMounted] = useState(false);
-    const [hasScrolledToBottom, setHasScrolledToBottom] = useState(false);
     const [acknowledged, setAcknowledged] = useState(false);
-    const scrollContainerRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setMounted(true);
     }, []);
-
-    // Handle scroll check to encourage reading
-    const handleScroll = () => {
-        if (!scrollContainerRef.current) return;
-        const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef.current;
-        if (scrollTop + clientHeight >= scrollHeight - 30) {
-            setHasScrolledToBottom(true);
-        }
-    };
 
     // Close on Escape key and lock body scroll
     useEffect(() => {
@@ -123,11 +113,7 @@ export default function DataPrivacyModal({
                 </div>
 
                 {/* Scrollable Privacy Content */}
-                <div
-                    ref={scrollContainerRef}
-                    onScroll={handleScroll}
-                    className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 text-sw-gray-700 dark:text-sw-gray-300 text-xs sm:text-sm space-y-5 leading-relaxed"
-                >
+                <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 text-sw-gray-700 dark:text-sw-gray-300 text-xs sm:text-sm space-y-5 leading-relaxed">
                     <div className="rounded-xl p-3.5 bg-sw-gray-50 dark:bg-sw-gray-800/60 border border-sw-gray-200 dark:border-sw-gray-700/60 flex items-start gap-3">
                         <AlertCircle className="w-5 h-5 text-sw-primary dark:text-red-400 flex-shrink-0 mt-0.5" />
                         <p className="text-xs text-sw-gray-600 dark:text-sw-gray-300 leading-normal">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { Suspense, useEffect, useState, useTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import AuthLayout from '@/components/ui/AuthLayout';
 import DataPrivacyModal from '@/components/ui/DataPrivacyModal';
@@ -9,7 +9,7 @@ import { showToast } from '@/components/ui/Toast';
 import { ShieldCheck, Lock, Eye, CheckCircle2, User as UserIcon, LogOut, ArrowRight, ExternalLink } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 
-export default function ConsentPage() {
+function ConsentContent() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const nextPath = searchParams.get('next') || '/dashboard';
@@ -217,5 +217,20 @@ export default function ConsentPage() {
                 actionLabel="I Understand & Agree"
             />
         </AuthLayout>
+    );
+}
+
+export default function ConsentPage() {
+    return (
+        <Suspense fallback={
+            <AuthLayout title="Loading Account" subtitle="Verifying your account status...">
+                <div className="py-12 flex flex-col items-center justify-center gap-3">
+                    <div className="w-8 h-8 border-3 border-sw-primary/30 border-t-sw-primary rounded-full animate-spin" />
+                    <p className="text-xs text-sw-gray-500">Checking data privacy status...</p>
+                </div>
+            </AuthLayout>
+        }>
+            <ConsentContent />
+        </Suspense>
     );
 }

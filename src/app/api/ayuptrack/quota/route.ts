@@ -6,7 +6,7 @@ import path from 'path';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-export async function GET(request: NextRequest) {
+export async function GET(_request: NextRequest) {
     let used = 0;
     const limit = 1500;
     const todayStr = new Date().toISOString().split('T')[0];
