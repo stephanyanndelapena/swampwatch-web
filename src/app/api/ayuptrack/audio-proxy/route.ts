@@ -49,7 +49,32 @@ function isPrivateIp(hostname: string): boolean {
     return false;
 }
 
-function detectContentType(url: string, upstreamHeader: string | null): string {
+function detectContentType(buffer: Uint8Array, url: string, upstreamHeader: string | null): string {
+    if (buffer.length >= 12) {
+        // WAV: RIFF....WAVE
+        if (
+            buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46 &&
+            buffer[8] === 0x57 && buffer[9] === 0x41 && buffer[10] === 0x56 && buffer[11] === 0x45
+        ) {
+            return 'audio/wav';
+        }
+        // MP3: ID3 or sync frame (0xFF followed by 0xE0 mask)
+        if (buffer[0] === 0x49 && buffer[1] === 0x44 && buffer[2] === 0x33) {
+            return 'audio/mpeg';
+        }
+        if (buffer[0] === 0xFF && (buffer[1] & 0xE0) === 0xE0) {
+            return 'audio/mpeg';
+        }
+        // OGG
+        if (buffer[0] === 0x4F && buffer[1] === 0x67 && buffer[2] === 0x67 && buffer[3] === 0x53) {
+            return 'audio/ogg';
+        }
+        // MP4 / AAC
+        if (buffer[4] === 0x66 && buffer[5] === 0x74 && buffer[6] === 0x79 && buffer[7] === 0x70) {
+            return 'audio/mp4';
+        }
+    }
+
     if (upstreamHeader && upstreamHeader.startsWith('audio/')) {
         return upstreamHeader.split(';')[0].trim();
     }
@@ -120,7 +145,8 @@ async function handleAudioRequest(request: NextRequest, isHead: boolean) {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 SwampWatch/1.0',
                     'Accept': '*/*'
                 },
-                signal: AbortSignal.timeout(15000)
+                redirect: 'follow',
+                signal: AbortSignal.timeout(25000)
             });
 
             if (!upstreamRes.ok) {
@@ -131,15 +157,17 @@ async function handleAudioRequest(request: NextRequest, isHead: boolean) {
             }
 
             const rawContentType = upstreamRes.headers.get('content-type');
-            const resolvedType = detectContentType(targetUrl, rawContentType);
             const arrayBuf = await upstreamRes.arrayBuffer();
 
             if (arrayBuf.byteLength > MAX_AUDIO_BYTES) {
                 return NextResponse.json({ error: 'Audio file exceeds 25MB limit' }, { status: 413 });
             }
 
+            const uint8Buffer = new Uint8Array(arrayBuf);
+            const resolvedType = detectContentType(uint8Buffer, targetUrl, rawContentType);
+
             cached = {
-                buffer: new Uint8Array(arrayBuf),
+                buffer: uint8Buffer,
                 contentType: resolvedType,
                 timestamp: Date.now()
             };
@@ -198,21 +226,22 @@ async function handleAudioRequest(request: NextRequest, isHead: boolean) {
                 });
             }
 
-            const chunk = cached.buffer.subarray(start, end + 1);
+            const chunkBuffer = Buffer.from(cached.buffer.buffer, cached.buffer.byteOffset + start, end - start + 1);
             const partialHeaders = {
                 ...baseHeaders,
                 'Content-Range': `bytes ${start}-${end}/${totalLength}`,
-                'Content-Length': chunk.length.toString()
+                'Content-Length': chunkBuffer.length.toString()
             };
 
-            return new NextResponse(isHead ? null : (chunk as unknown as BodyInit), {
+            return new NextResponse(isHead ? null : (chunkBuffer as unknown as BodyInit), {
                 status: 206,
                 headers: partialHeaders
             });
         }
 
         // Full content response (200 OK)
-        return new NextResponse(isHead ? null : (cached.buffer as unknown as BodyInit), {
+        const fullBuffer = Buffer.from(cached.buffer.buffer, cached.buffer.byteOffset, cached.buffer.byteLength);
+        return new NextResponse(isHead ? null : (fullBuffer as unknown as BodyInit), {
             status: 200,
             headers: {
                 ...baseHeaders,

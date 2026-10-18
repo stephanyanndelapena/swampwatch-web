@@ -33,7 +33,6 @@ interface BirdDetailModalProps {
 
 export default function BirdDetailModal({ isOpen, onClose, data, onFlag }: BirdDetailModalProps) {
     const [imageError, setImageError] = useState(false);
-    const [audioError, setAudioError] = useState(false);
     const [prevData, setPrevData] = useState<BirdModalData | null>(null);
     const [mounted, setMounted] = useState(false);
 
@@ -44,7 +43,6 @@ export default function BirdDetailModal({ isOpen, onClose, data, onFlag }: BirdD
     if (data !== prevData) {
         setPrevData(data);
         setImageError(false);
-        setAudioError(false);
     }
 
     // No client-side Xeno-Canto requests or calculations. Bound directly to Supabase audio_url property.
@@ -250,25 +248,14 @@ export default function BirdDetailModal({ isOpen, onClose, data, onFlag }: BirdD
                                     <Volume2 className="w-4 h-4 text-sw-gray-500" />
                                     VOCAL AUDIO RECORDING
                                 </span>
-                                {!audioError ? (
-                                    <audio
-                                        controls
-                                        playsInline
-                                        preload="metadata"
-                                        src={safeAudioUrl}
-                                        onError={() => setAudioError(true)}
-                                        className="w-full mt-1.5"
-                                    >
-                                        <source src={safeAudioUrl} type="audio/mpeg" />
-                                        <source src={safeAudioUrl} type="audio/wav" />
-                                        Your browser does not support audio playback.
-                                    </audio>
-                                ) : (
-                                    <div className="flex items-center gap-2 p-3 bg-sw-gray-50 rounded-xl border border-sw-gray-150 text-xs text-sw-gray-500 mt-1.5">
-                                        <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
-                                        <span>Audio recording stream temporarily unavailable or unsupported on this device.</span>
-                                    </div>
-                                )}
+                                <audio
+                                    key={safeAudioUrl}
+                                    controls
+                                    playsInline
+                                    preload="metadata"
+                                    src={safeAudioUrl}
+                                    className="w-full mt-1.5"
+                                />
                             </div>
                         );
                     })()}

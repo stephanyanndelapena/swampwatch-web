@@ -106,17 +106,14 @@ export default function AudioPlaybackModal({
                                 const safeUrl = getSafeAudioUrl(vocalUrl);
                                 return (
                                     <audio 
+                                        key={safeUrl || 'audio'}
                                         ref={audioRef}
                                         src={safeUrl || undefined} 
                                         controls 
                                         playsInline
                                         preload="metadata"
                                         className="w-full h-9"
-                                    >
-                                        {safeUrl && <source src={safeUrl} type="audio/mpeg" />}
-                                        {safeUrl && <source src={safeUrl} type="audio/wav" />}
-                                        Your browser does not support audio playback.
-                                    </audio>
+                                    />
                                 );
                             })()}
                         </div>

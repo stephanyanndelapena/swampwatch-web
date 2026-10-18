@@ -1188,16 +1188,13 @@ export default function AyupTrackIdentifyPage() {
                                                     const safeUrl = getSafeAudioUrl(classificationResult.vocal_url);
                                                     return (
                                                         <audio 
+                                                            key={safeUrl || 'vocal'}
                                                             src={safeUrl || undefined} 
                                                             controls 
                                                             playsInline
                                                             preload="metadata"
                                                             className="h-8 flex-1 text-xs" 
-                                                        >
-                                                            {safeUrl && <source src={safeUrl} type="audio/mpeg" />}
-                                                            {safeUrl && <source src={safeUrl} type="audio/wav" />}
-                                                            Your browser does not support audio playback.
-                                                        </audio>
+                                                        />
                                                     );
                                                 })()}
                                             </div>
