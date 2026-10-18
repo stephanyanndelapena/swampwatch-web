@@ -116,7 +116,18 @@ export default function BirderLeaderboard({
             }
         };
         void load();
-        return () => { isMounted = false; };
+
+        const handleLogEvent = () => {
+            if (isMounted) {
+                void fetchLeaderboard();
+            }
+        };
+        window.addEventListener('swampwatch_sighting_logged', handleLogEvent);
+
+        return () => { 
+            isMounted = false;
+            window.removeEventListener('swampwatch_sighting_logged', handleLogEvent);
+        };
     }, [fetchLeaderboard]);
 
     const displayedList = maxEntries ? leaderboard.slice(0, maxEntries) : leaderboard;

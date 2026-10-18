@@ -117,7 +117,16 @@ export default function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarPr
 
         fetchQuota();
         const interval = setInterval(fetchQuota, 8000); // refresh every 8s
-        return () => clearInterval(interval);
+
+        const handleSightingLogged = () => {
+            void fetchQuota();
+        };
+        window.addEventListener('swampwatch_sighting_logged', handleSightingLogged);
+
+        return () => {
+            clearInterval(interval);
+            window.removeEventListener('swampwatch_sighting_logged', handleSightingLogged);
+        };
     }, [pathname]);
 
     const handleLogout = async () => {

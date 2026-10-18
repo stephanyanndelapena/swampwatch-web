@@ -14,13 +14,24 @@ import BirdDetailModal from '@/components/ui/BirdDetailModal';
 import { resolveMedia } from '@/lib/media/aggregator';
 
 const fetcherPublic = async (url: string) => {
-    const res = await fetch(url);
+    const res = await fetch(url, {
+        cache: 'no-store',
+        headers: {
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache'
+        }
+    });
     return res.json();
 };
 
 const fetcherWithToken = async ([url, token]: [string, string]) => {
     const res = await fetch(url, {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { 
+            'Authorization': `Bearer ${token}`,
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache'
+        },
+        cache: 'no-store'
     });
     return res.json();
 };
@@ -560,11 +571,34 @@ export default function AyupTrackIdentifyPage() {
 
                 if (logToDatabase) {
                     showToast('success', 'Bird identified successfully! Sighting added to public feed.');
-                    mutateAccepted(); // immediately refresh public feed
-                    if (userRole === 'admin') {
-                        mutateFlagged();
-                        mutatePending();
+                    setCurrentPage(1);
+                    const loggedItem = data.log;
+                    if (!loggedItem.status || loggedItem.status === 'accepted') {
+                        await mutateAccepted(
+                            (currentLogs) => {
+                                if (!currentLogs) return [loggedItem];
+                                return [loggedItem, ...currentLogs.filter((l) => l.id !== loggedItem.id)];
+                            },
+                            { revalidate: true }
+                        );
+                    } else {
+                        await mutateAccepted();
                     }
+                    if (userRole === 'admin') {
+                        if (loggedItem.status === 'pending') {
+                            await mutatePending(
+                                (currentLogs) => {
+                                    if (!currentLogs) return [loggedItem];
+                                    return [loggedItem, ...currentLogs.filter((l) => l.id !== loggedItem.id)];
+                                },
+                                { revalidate: true }
+                            );
+                        } else {
+                            await mutatePending();
+                        }
+                        await mutateFlagged();
+                    }
+                    window.dispatchEvent(new CustomEvent('swampwatch_sighting_logged'));
                 } else {
                     showToast('success', 'Bird identified successfully!');
                 }
@@ -624,13 +658,36 @@ export default function AyupTrackIdentifyPage() {
                 data = { success: false, error: `Server returned status ${res.status}` };
             }
             if (res.ok && data.success && data.log) {
-                setClassificationResult(data.log);
+                const loggedItem = data.log;
+                setClassificationResult(loggedItem);
                 showToast('success', 'Bird sighting successfully logged to the public feed!');
-                mutateAccepted();
-                if (userRole === 'admin') {
-                    mutateFlagged();
-                    mutatePending();
+                setCurrentPage(1);
+                if (!loggedItem.status || loggedItem.status === 'accepted') {
+                    await mutateAccepted(
+                        (currentLogs) => {
+                            if (!currentLogs) return [loggedItem];
+                            return [loggedItem, ...currentLogs.filter((l) => l.id !== loggedItem.id)];
+                        },
+                        { revalidate: true }
+                    );
+                } else {
+                    await mutateAccepted();
                 }
+                if (userRole === 'admin') {
+                    if (loggedItem.status === 'pending') {
+                        await mutatePending(
+                            (currentLogs) => {
+                                if (!currentLogs) return [loggedItem];
+                                return [loggedItem, ...currentLogs.filter((l) => l.id !== loggedItem.id)];
+                            },
+                            { revalidate: true }
+                        );
+                    } else {
+                        await mutatePending();
+                    }
+                    await mutateFlagged();
+                }
+                window.dispatchEvent(new CustomEvent('swampwatch_sighting_logged'));
             } else {
                 showToast('error', data.error || 'Failed to log the existing sighting.');
             }
@@ -698,11 +755,15 @@ export default function AyupTrackIdentifyPage() {
             if (res.ok && data.success) {
                 showToast('success', 'Thank you! This identification has been flagged as incorrect.');
                 resetUpload();
-                mutateAccepted(); // Refresh the feed
+                await mutateAccepted(
+                    (currentLogs) => (currentLogs ? currentLogs.filter(log => log.id !== logId) : []),
+                    { revalidate: true }
+                );
                 if (userRole === 'admin') {
-                    mutateFlagged();
-                    mutatePending();
+                    await mutateFlagged();
+                    await mutatePending();
                 }
+                window.dispatchEvent(new CustomEvent('swampwatch_sighting_logged'));
             } else {
                 showToast('error', data.error || 'Failed to flag sighting.');
             }
@@ -745,12 +806,13 @@ export default function AyupTrackIdentifyPage() {
             const data = await res.json();
             if (res.ok && data.success) {
                 showToast('success', status === 'accepted' ? 'Sighting approved and restored to public feed!' : 'Sighting marked as rejected.');
-                mutateAccepted();
-                mutatePending();
-                mutateFlagged();
+                await mutateAccepted();
+                await mutatePending();
+                await mutateFlagged();
                 if (adminReviewLog?.id === logId) {
                     setAdminReviewLog(null);
                 }
+                window.dispatchEvent(new CustomEvent('swampwatch_sighting_logged'));
             } else {
                 showToast('error', data.error || 'Failed to update sighting status.');
             }
@@ -787,12 +849,24 @@ export default function AyupTrackIdentifyPage() {
             const data = await res.json();
             if (res.ok && data.success) {
                 showToast('success', 'Flagged record permanently deleted from database.');
-                mutateAccepted();
-                mutatePending();
-                mutateFlagged();
+                await mutateAccepted(
+                    (currentLogs) => (currentLogs ? currentLogs.filter(log => log.id !== logId) : []),
+                    { revalidate: true }
+                );
+                if (userRole === 'admin') {
+                    await mutateFlagged(
+                        (currentLogs) => (currentLogs ? currentLogs.filter(log => log.id !== logId) : []),
+                        { revalidate: true }
+                    );
+                    await mutatePending(
+                        (currentLogs) => (currentLogs ? currentLogs.filter(log => log.id !== logId) : []),
+                        { revalidate: true }
+                    );
+                }
                 if (adminReviewLog?.id === logId) {
                     setAdminReviewLog(null);
                 }
+                window.dispatchEvent(new CustomEvent('swampwatch_sighting_logged'));
             } else {
                 showToast('error', data.error || 'Failed to delete sighting.');
             }

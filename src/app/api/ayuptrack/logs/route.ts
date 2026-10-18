@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 export async function GET(request: NextRequest) {
     const url = new URL(request.url);
     const statusFilter = url.searchParams.get('status') || 'accepted';
@@ -44,10 +47,11 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ error: selectError.message }, { status: 500 });
         }
 
-        const headers: Record<string, string> = {};
-        if (statusFilter === 'accepted') {
-            headers['Cache-Control'] = 'public, s-maxage=15, stale-while-revalidate=60';
-        }
+        const headers: Record<string, string> = {
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
+            'Pragma': 'no-cache',
+            'Expires': '0'
+        };
         return NextResponse.json(logs, { headers });
     } catch (err: unknown) {
         console.error('API logs GET error:', err);

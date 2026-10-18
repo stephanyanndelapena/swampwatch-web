@@ -108,7 +108,16 @@ export default function Navbar() {
 
         fetchQuota();
         const interval = setInterval(fetchQuota, 45000); // 45s throttle
-        return () => clearInterval(interval);
+
+        const handleSightingLogged = () => {
+            void fetchQuota();
+        };
+        window.addEventListener('swampwatch_sighting_logged', handleSightingLogged);
+
+        return () => {
+            clearInterval(interval);
+            window.removeEventListener('swampwatch_sighting_logged', handleSightingLogged);
+        };
     }, [pathname, user]);
 
     const handleLogout = async () => {
