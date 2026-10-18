@@ -427,36 +427,6 @@ export async function POST(request: NextRequest) {
             }, { status: 500 });
         }
 
-        // Check per-account daily identification quota
-        if (user && serviceClient) {
-            const startOfDay = new Date();
-            startOfDay.setUTCHours(0, 0, 0, 0);
-
-            const { count: userDailyCount } = await serviceClient
-                .from('identification_logs')
-                .select('*', { count: 'exact', head: true })
-                .eq('user_id', user.id)
-                .gte('created_at', startOfDay.toISOString());
-
-            const role = user.user_metadata?.role || '';
-            const isAdmin = role === 'admin' || user.email?.toLowerCase().includes('admin');
-            const customLimit = Number(user.user_metadata?.daily_quota || user.user_metadata?.quota_limit);
-            const userLimit = customLimit > 0 ? customLimit : (isAdmin ? 1500 : 50);
-
-            if (typeof userDailyCount === 'number' && userDailyCount >= userLimit) {
-                return NextResponse.json({
-                    success: false,
-                    error: `You have reached your daily bird identification scan limit (${userDailyCount}/${userLimit}). Your quota will reset tomorrow at midnight.`,
-                    quotaExceeded: true,
-                    quota: {
-                        used: userDailyCount,
-                        limit: userLimit,
-                        remaining: 0
-                    }
-                }, { status: 429 });
-            }
-        }
-
         // ─────────────────────────────────────────────────────────────────────────
         // 5-Layer Avian Taxonomical Classification System Prompt with 216+ Checklist
         // ─────────────────────────────────────────────────────────────────────────
