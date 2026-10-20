@@ -212,12 +212,12 @@ export default function BirdDetailModal({ isOpen, onClose, data, onFlag }: BirdD
                                         </div>
                                     ) : (
                                         <div className={`p-4 rounded-2xl border text-xs leading-relaxed font-semibold flex items-start gap-2.5 ${
-                                            note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain')
+                                            note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain') || note.toLowerCase().includes('flagged') || note.toLowerCase().includes('not belong') || note.toLowerCase().includes('not on the historical')
                                                 ? 'bg-rose-50 border-rose-150 text-rose-800'
                                                 : 'bg-amber-50 border-amber-150 text-amber-800'
                                         }`}>
                                             <AlertTriangle className={`w-4.5 h-4.5 shrink-0 mt-0.5 ${
-                                                note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain')
+                                                note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain') || note.toLowerCase().includes('flagged') || note.toLowerCase().includes('not belong') || note.toLowerCase().includes('not on the historical')
                                                     ? 'text-rose-500'
                                                     : 'text-amber-500'
                                             }`} />

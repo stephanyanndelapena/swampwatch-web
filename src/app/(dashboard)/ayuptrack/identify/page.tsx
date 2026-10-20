@@ -571,7 +571,19 @@ export default function AyupTrackIdentifyPage() {
                 setClassificationResult(data.log);
 
                 if (logToDatabase) {
-                    showToast('success', 'Bird identified successfully! Sighting added to public feed.');
+                    const isFlaggedSpecies = data.log.status === 'rejected' || Boolean(
+                        data.log.description && (
+                            data.log.description.toLowerCase().includes('not belong to the 216') ||
+                            data.log.description.toLowerCase().includes('bird must be flagged') ||
+                            data.log.description.toLowerCase().includes('not on the historical candaba')
+                        )
+                    );
+
+                    if (isFlaggedSpecies) {
+                        showToast('info', 'Notice: Bird must be flagged. This species is not in the 216 Candaba Swamp checklist and has been sent to admin review.');
+                    } else {
+                        showToast('success', 'Bird identified successfully! Sighting added to public feed.');
+                    }
                     setCurrentPage(1);
                     const loggedItem = data.log;
                     if (!loggedItem.status || loggedItem.status === 'accepted') {
@@ -601,7 +613,22 @@ export default function AyupTrackIdentifyPage() {
                     }
                     window.dispatchEvent(new CustomEvent('swampwatch_sighting_logged'));
                 } else {
-                    showToast('success', 'Bird identified successfully!');
+                    const isFlaggedSpecies = data.log.status === 'rejected' || Boolean(
+                        data.log.description && (
+                            data.log.description.toLowerCase().includes('not belong to the 216') ||
+                            data.log.description.toLowerCase().includes('bird must be flagged') ||
+                            data.log.description.toLowerCase().includes('not on the historical candaba')
+                        )
+                    );
+
+                    if (isFlaggedSpecies) {
+                        showToast('info', 'Notice: Bird must be flagged. This species is not in the 216 Candaba Swamp checklist and has been sent to admin review.');
+                        if (userRole === 'admin') {
+                            await mutateFlagged();
+                        }
+                    } else {
+                        showToast('success', 'Bird identified successfully!');
+                    }
                 }
             } else if (res.status === 200 && data.isBird === false) {
                 setNonBirdMessage(data.message || 'No bird species detected.');
@@ -622,6 +649,19 @@ export default function AyupTrackIdentifyPage() {
     const handleLogExisting = async () => {
         if (!selectedFile || !classificationResult) return;
         
+        const isFlaggedSpecies = classificationResult.status === 'rejected' || Boolean(
+            classificationResult.description && (
+                classificationResult.description.toLowerCase().includes('not belong to the 216') ||
+                classificationResult.description.toLowerCase().includes('bird must be flagged') ||
+                classificationResult.description.toLowerCase().includes('not on the historical candaba')
+            )
+        );
+
+        if (isFlaggedSpecies) {
+            showToast('error', 'Bird must be flagged: This species is not part of the 216 Candaba Swamp species and cannot be logged to the public feed.');
+            return;
+        }
+
         let activeToken = token;
         if (!activeToken) {
             try {
@@ -1124,111 +1164,141 @@ export default function AyupTrackIdentifyPage() {
 
                     {/* Pipeline Result Panel Side */}
                     <div className="lg:col-span-5">
-                        {classificationResult ? (
-                            <div className="bg-gradient-to-br from-white to-sw-gray-50/55 rounded-2xl border border-sw-gray-150 p-6 shadow-sm space-y-4 animate-fade-in">
-                                <div className="border-b border-sw-gray-100 pb-3 flex justify-between items-center">
-                                    <span className="font-extrabold text-xs text-sw-success uppercase tracking-widest flex items-center gap-1.5">
-                                        <Check className="w-4 h-4" /> Classification Success
-                                    </span>
-                                    <div className="flex items-center gap-2">
-                                        <span className="bg-green-50 text-sw-success text-[10px] font-bold px-2 py-0.5 rounded border border-green-200">
-                                            {classificationResult.confidence}% match
-                                        </span>
-                                        <button
-                                            onClick={() => handleFlagSighting(classificationResult.id)}
-                                            title="Flag as incorrect"
-                                            className="text-sw-gray-400 hover:text-red-500 transition-colors p-1"
-                                        >
-                                            <Flag className="w-3.5 h-3.5" />
-                                        </button>
-                                    </div>
-                                </div>
+                        {classificationResult ? (() => {
+                            const isFlagged = classificationResult.status === 'rejected' || 
+                                Boolean(classificationResult.description && (
+                                    classificationResult.description.toLowerCase().includes('not belong to the 216') ||
+                                    classificationResult.description.toLowerCase().includes('bird must be flagged') ||
+                                    classificationResult.description.toLowerCase().includes('not on the historical candaba')
+                                ));
 
-                                <div className="space-y-3 text-left">
-                                    <div>
-                                        <h4 className="font-extrabold text-sw-gray-900 text-lg leading-tight">{classificationResult.common_name}</h4>
-                                        <p className="italic text-xs text-sw-gray-500 mt-1">{classificationResult.scientific_name}</p>
-                                    </div>
+                            const { note, description } = getSightingNoteAndDescription(classificationResult.description);
 
-                                    {(() => {
-                                        const { note, description } = getSightingNoteAndDescription(classificationResult.description);
-                                        return (
-                                            <div className="space-y-3 pt-1 border-t border-sw-gray-100">
-                                                {note && (
-                                                    <div className={`p-3 rounded-xl border text-[11px] leading-relaxed font-medium flex items-start gap-2 ${
-                                                        note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain')
-                                                            ? 'bg-rose-50 border-rose-100 text-rose-800'
-                                                            : 'bg-amber-50 border-amber-100 text-amber-800'
-                                                    }`}>
-                                                        <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${
-                                                            note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain')
-                                                                ? 'text-rose-500'
-                                                                : 'text-amber-500'
-                                                        }`} />
-                                                        <span>{note}</span>
-                                                    </div>
-                                                )}
-                                                <p className="text-xs text-sw-gray-600 leading-relaxed whitespace-pre-line">
-                                                    {description}
-                                                </p>
-                                            </div>
-                                        );
-                                    })()}
-
-                                    {/* Vocal Recording Playback */}
-                                    {classificationResult.vocal_url && (
-                                        <div className="pt-2">
-                                            <span className="text-[10px] font-extrabold text-sw-gray-400 uppercase tracking-widest mb-1.5 flex items-center gap-1">
-                                                <Music className="w-3.5 h-3.5" />
-                                                Vocal Playback Sound
+                            return (
+                                <div className="bg-gradient-to-br from-white to-sw-gray-50/55 rounded-2xl border border-sw-gray-150 p-6 shadow-sm space-y-4 animate-fade-in">
+                                    <div className="border-b border-sw-gray-100 pb-3 flex justify-between items-center">
+                                        {isFlagged ? (
+                                            <span className="font-extrabold text-xs text-rose-600 uppercase tracking-widest flex items-center gap-1.5">
+                                                <AlertTriangle className="w-4 h-4 text-rose-600" /> Sighting Flagged for Review
                                             </span>
-                                            <div className="flex items-center gap-2 bg-white p-2.5 rounded-xl border border-sw-gray-150 shadow-sm mt-1">
-                                                <Volume2 className="w-4 h-4 text-sw-gray-500 shrink-0" />
-                                                {(() => {
-                                                    const safeUrl = getSafeAudioUrl(classificationResult.vocal_url);
-                                                    return (
-                                                        <audio 
-                                                            key={safeUrl || 'vocal'}
-                                                            src={safeUrl || undefined} 
-                                                            controls 
-                                                            playsInline
-                                                            preload="metadata"
-                                                            className="h-8 flex-1 text-xs" 
-                                                        />
-                                                    );
-                                                })()}
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {classificationResult.id?.startsWith('scan-only-') ? (
-                                        <div className="bg-blue-50 border border-blue-100 text-blue-800 rounded-xl p-3.5 text-[10px] leading-normal flex flex-col gap-3 mt-4 shadow-sm">
-                                            <div className="flex items-start gap-2">
-                                                <Activity className="w-4 h-4 shrink-0 mt-0.5 text-blue-500" />
-                                                <span>
-                                                    This was a **Scan Only** request. The sighting has not been saved to the public database.
+                                        ) : (
+                                            <span className="font-extrabold text-xs text-sw-success uppercase tracking-widest flex items-center gap-1.5">
+                                                <Check className="w-4 h-4" /> Classification Success
+                                            </span>
+                                        )}
+                                        <div className="flex items-center gap-2">
+                                            {isFlagged ? (
+                                                <span className="bg-rose-50 text-rose-700 text-[10px] font-bold px-2 py-0.5 rounded border border-rose-200">
+                                                    Non-Candaba Species
                                                 </span>
-                                            </div>
+                                            ) : (
+                                                <span className="bg-green-50 text-sw-success text-[10px] font-bold px-2 py-0.5 rounded border border-green-200">
+                                                    {classificationResult.confidence}% match
+                                                </span>
+                                            )}
                                             <button
-                                                onClick={handleLogExisting}
-                                                disabled={processing}
-                                                className="self-end bg-blue-600 hover:bg-blue-700 text-white font-bold py-1.5 px-4 rounded-lg text-xs transition-colors shadow-sm flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                                                onClick={() => handleFlagSighting(classificationResult.id)}
+                                                title="Flag as incorrect"
+                                                className="text-sw-gray-400 hover:text-red-500 transition-colors p-1"
                                             >
-                                                {processing ? <Activity className="w-3.5 h-3.5 animate-spin" /> : <Database className="w-3.5 h-3.5" />}
-                                                {processing ? 'Logging...' : 'Log Sighting Now'}
+                                                <Flag className="w-3.5 h-3.5" />
                                             </button>
                                         </div>
-                                    ) : (
-                                        <div className="bg-green-50 border border-green-100 text-green-800 rounded-xl p-3.5 text-[10px] leading-normal flex items-start gap-2 mt-4">
-                                            <Check className="w-4 h-4 shrink-0 mt-0.5 text-sw-success" />
-                                            <span>
-                                                This log is **Approved** and has been added directly to the public explore feed.
-                                            </span>
+                                    </div>
+
+                                    <div className="space-y-3 text-left">
+                                        <div>
+                                            <h4 className="font-extrabold text-sw-gray-900 text-lg leading-tight">{classificationResult.common_name}</h4>
+                                            <p className="italic text-xs text-sw-gray-500 mt-1">{classificationResult.scientific_name}</p>
                                         </div>
-                                    )}
+
+                                        <div className="space-y-3 pt-1 border-t border-sw-gray-100">
+                                            {note && !isFlagged && (
+                                                <div className={`p-3 rounded-xl border text-[11px] leading-relaxed font-medium flex items-start gap-2 ${
+                                                    note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain')
+                                                        ? 'bg-rose-50 border-rose-200 text-rose-800'
+                                                        : 'bg-amber-50 border-amber-100 text-amber-800'
+                                                }`}>
+                                                    <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${
+                                                        note.toLowerCase().includes('low confidence') || note.toLowerCase().includes('uncertain')
+                                                            ? 'text-rose-500'
+                                                            : 'text-amber-500'
+                                                    }`} />
+                                                    <span>{note}</span>
+                                                </div>
+                                            )}
+                                            <p className="text-xs text-sw-gray-600 leading-relaxed whitespace-pre-line">
+                                                {description}
+                                            </p>
+                                        </div>
+
+                                        {/* Vocal Recording Playback */}
+                                        {classificationResult.vocal_url && (
+                                            <div className="pt-2">
+                                                <span className="text-[10px] font-extrabold text-sw-gray-400 uppercase tracking-widest mb-1.5 flex items-center gap-1">
+                                                    <Music className="w-3.5 h-3.5" />
+                                                    Vocal Playback Sound
+                                                </span>
+                                                <div className="flex items-center gap-2 bg-white p-2.5 rounded-xl border border-sw-gray-150 shadow-sm mt-1">
+                                                    <Volume2 className="w-4 h-4 text-sw-gray-500 shrink-0" />
+                                                    {(() => {
+                                                        const safeUrl = getSafeAudioUrl(classificationResult.vocal_url);
+                                                        return (
+                                                            <audio 
+                                                                key={safeUrl || 'vocal'}
+                                                                src={safeUrl || undefined} 
+                                                                controls 
+                                                                playsInline
+                                                                preload="metadata"
+                                                                className="h-8 flex-1 text-xs" 
+                                                            />
+                                                        );
+                                                    })()}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {isFlagged ? (
+                                            <div className="bg-rose-50 border border-rose-200 text-rose-900 rounded-xl p-3.5 text-xs leading-normal flex items-start gap-2.5 mt-4 shadow-xs">
+                                                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                                                <div className="space-y-1">
+                                                    <span className="font-extrabold block text-rose-900 text-xs">
+                                                        Bird must be flagged
+                                                    </span>
+                                                    <span className="text-[11px] text-rose-800 leading-relaxed block">
+                                                        This species does not belong to the 216 historical bird species recorded in Candaba Swamp. It has been automatically routed to <strong>Flagged Avian Reports</strong> for administrator verification and cannot be added to the public explore feed.
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ) : classificationResult.id?.startsWith('scan-only-') ? (
+                                            <div className="bg-blue-50 border border-blue-100 text-blue-800 rounded-xl p-3.5 text-[10px] leading-normal flex flex-col gap-3 mt-4 shadow-sm">
+                                                <div className="flex items-start gap-2">
+                                                    <Activity className="w-4 h-4 shrink-0 mt-0.5 text-blue-500" />
+                                                    <span>
+                                                        This was a **Scan Only** request. The sighting has not been saved to the public database.
+                                                    </span>
+                                                </div>
+                                                <button
+                                                    onClick={handleLogExisting}
+                                                    disabled={processing}
+                                                    className="self-end bg-blue-600 hover:bg-blue-700 text-white font-bold py-1.5 px-4 rounded-lg text-xs transition-colors shadow-sm flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                                                >
+                                                    {processing ? <Activity className="w-3.5 h-3.5 animate-spin" /> : <Database className="w-3.5 h-3.5" />}
+                                                    {processing ? 'Logging...' : 'Log Sighting Now'}
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <div className="bg-green-50 border border-green-100 text-green-800 rounded-xl p-3.5 text-[10px] leading-normal flex items-start gap-2 mt-4">
+                                                <Check className="w-4 h-4 shrink-0 mt-0.5 text-sw-success" />
+                                                <span>
+                                                    This log is **Approved** and has been added directly to the public explore feed.
+                                                </span>
+                                            </div>
+                                        )}
+                                    </div>
                                 </div>
-                            </div>
-                        ) : processing ? (
+                            );
+                        })() : processing ? (
                             <div className="bg-white rounded-2xl border border-sw-gray-150 p-8 shadow-sm flex flex-col items-center justify-center text-center space-y-4 min-h-[300px]">
                                 <div className="w-10 h-10 border-4 border-sw-primary border-t-transparent rounded-full animate-spin"></div>
                                 <div>

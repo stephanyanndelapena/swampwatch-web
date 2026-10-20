@@ -1,0 +1,149 @@
+================================================================================
+SWAMPWATCH / AYUPTRACK SECURITY INCIDENT REPORT & REMEDIATION SUMMARY
+================================================================================
+Date of Incident: October 16-17, 2026
+Affected Endpoint: /api/ayuptrack/identify (src/app/api/ayuptrack/identify/route.ts)
+Affected Component: AyupTrack Public Bird Identification Feed (Mobile & Web)
+Threat Actor / Alias: "Teban" / NullSec Philippines
+Status: RESOLVED & PATCHED
+
+================================================================================
+1. INCIDENT OVERVIEW
+================================================================================
+On October 16-17, 2026, an external security researcher/tester operating under
+the handle "Teban" (associated with NullSec Philippines) posted unauthorized
+content directly to the AyupTrack public feed. 
+
+The injected records included:
+- Defacement images displaying the NullSec Philippines logo and Guy Fawkes / 
+  Anonymous masks.
+- Misleading titles (e.g., "Notice ? Apology to SwampWatch", "Notice ? Wetland Advisory").
+- Official-sounding attribution ("Logged by: AYUPTRACK RANGER").
+- An apology/disclosure statement detailing how the bypass was conducted and
+  requesting remediation (referencing row 5765a05c and flood rows).
+
+No sensitive database credentials, environment variables, or private user passwords
+were compromised; the actor exploited an unsecured public ingestion endpoint.
+
+================================================================================
+2. HOW THE HACK HAPPENED (ROOT CAUSE ANALYSIS)
+================================================================================
+The backend route `/api/ayuptrack/identify` was engineered to handle two input
+types:
+  - Pathway B: Multipart Form Data (file uploads from camera/gallery)
+  - Pathway A: Raw JSON Payload (direct REST/mobile client submissions)
+
+While Pathway B verified user authentication before saving entries, Pathway A
+contained several critical architectural and validation gaps:
+
+A. Missing Authentication Guard on JSON Ingestion
+   Pathway A did not inspect or enforce Supabase Bearer authentication tokens.
+   Any external client could send an HTTP POST request containing a raw JSON
+   body to `/api/ayuptrack/identify`, and the server would accept it without
+   verifying if the caller was logged in.
+
+B. Client-Controlled Identity Spoofing
+   The server trusted the identity fields sent in the JSON body:
+   -----------------------------------------------------------------------------
+   // VULNERABLE CODE BEFORE PATCH:
+   user_id: user_id || user?.id || null,
+   user_name: user_name || user?.user_metadata?.full_name || 'AyupTrack Ranger',
+   -----------------------------------------------------------------------------
+   Because unauthenticated requests provided no user session, the server defaulted
+   the author's name to "AyupTrack Ranger". This made unauthorized submissions look
+   like verified system announcements or ranger observations.
+
+C. Arbitrary Status and Immediate Feed Publishing
+   -----------------------------------------------------------------------------
+   // VULNERABLE CODE BEFORE PATCH:
+   image_url: image_url || '',
+   status: status || 'accepted',
+   -----------------------------------------------------------------------------
+   The endpoint accepted whatever `image_url` was passed (linking to external
+   images hosted on third-party servers) and defaulted `status` to 'accepted'.
+   Because the feed filters for accepted records, the attacker's posts immediately
+   appeared at the top of the public feed for all mobile and web users.
+
+D. Absence of Rate Limiting and Input Sanitization
+   - There was no rate limiting mechanism on anonymous JSON submissions,
+     allowing automated scripts to rapidly flood the database with spam rows.
+   - Text fields (`common_name`, `scientific_name`, `description`) were not
+     stripped of HTML tags, exposing the application to potential stored XSS.
+
+================================================================================
+3. SECURITY VULNERABILITIES IDENTIFIED
+================================================================================
+1. CWE-306: Missing Authentication for Critical Function
+   - Unauthenticated callers could write directly to the primary sightings database.
+
+2. CWE-290: Authentication Bypass by Spoofing / Identity Lock Failure
+   - Callers could supply arbitrary author names or exploit server fallbacks to
+     spoof official administrator/ranger identities.
+
+3. CWE-79 / CWE-20: Missing Input Sanitization & Improper URL Validation
+   - Lack of HTML tag stripping and lack of URL protocol whitelisting (risking
+     data: or javascript: URI injection).
+
+4. CWE-770: Allocation of Resources Without Limits (Lack of Rate Limiting)
+   - Permitted automated flood attacks and script-based spam submissions.
+
+5. Moderation Workflow Bypass
+   - Unvalidated species records bypassed the 216+ species Candaba checklist
+     and skipped admin review.
+
+================================================================================
+4. HOW IT WAS FIXED (REMEDIATION MEASURES)
+================================================================================
+In `src/app/api/ayuptrack/identify/route.ts`, the following patches were deployed:
+
+1. Strict Authentication Guard (401 Unauthorized)
+   Pathway A now strictly requires and validates the caller's Supabase Bearer token:
+   -----------------------------------------------------------------------------
+   if (!user) {
+       return NextResponse.json({ 
+           success: false, 
+           error: 'Unauthorized: A valid Supabase authentication token is required.' 
+       }, { status: 401 });
+   }
+   -----------------------------------------------------------------------------
+
+2. Identity Lock & Session Binding
+   Client-supplied `user_id` and `user_name` fields in the JSON body are discarded.
+   Identity is derived exclusively from the verified server-side session:
+   -----------------------------------------------------------------------------
+   const authUserName = user.user_metadata?.full_name || 
+                        user.user_metadata?.name || 
+                        (user.email ? user.email.split('@')[0] : 'Community Birder');
+   payload.user_id = user.id;
+   payload.user_name = authUserName;
+   -----------------------------------------------------------------------------
+   This eliminates identity spoofing entirely.
+
+3. Sliding-Window Rate Limiting (429 Too Many Requests)
+   Added an in-memory sliding-window limiter (`checkRateLimit()`) capping submissions
+   to 15 requests per minute per user to block rapid automated scripts.
+
+4. Input Sanitization & HTML Stripping
+   Implemented `sanitizeInput()` which strips all `<...>` HTML tags and enforces
+   strict length bounds on `common_name` (100 chars), `scientific_name` (100 chars),
+   and `description` (1500 chars) to prevent stored XSS attacks.
+
+5. Image URL and Protocol Validation
+   Implemented `isValidHttpUrl()` to ensure URLs only use standard `http:` or `https:`,
+   explicitly blocking dangerous pseudo-protocols such as `javascript:` and `data:`.
+
+6. Automated Checklist Verification & Moderation Matrix
+   All JSON submissions are checked against the verified checklist of 216+ Candaba
+   Swamp avian species (`candaba_birds.json`):
+   - Only recognized species or posts by verified administrators receive 'accepted'
+     status.
+   - Any unrecognized or non-matching submissions automatically default to
+     'pending' status and remain hidden from the public feed until approved by an
+     admin.
+
+7. Database Cleanup
+   - Purged the defacement and flood records (including row `5765a05c`) from
+     the database.
+   - Removed obsolete background calls writing to the non-existent `ayuptrack_logs`
+     table.
+================================================================================

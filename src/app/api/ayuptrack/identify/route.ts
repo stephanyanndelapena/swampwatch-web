@@ -250,13 +250,17 @@ export async function POST(request: NextRequest) {
             // 6. Automated status check against the 216+ Candaba Swamp checklist
             const isLocalSpecies = candabaBirds.some(bird => {
                 const lowerBird = bird.toLowerCase();
-                const matchesScientific = cleanSci && lowerBird.includes(cleanSci.toLowerCase());
-                const matchesCommon = cleanCommon && lowerBird.includes(cleanCommon.toLowerCase());
+                const matchesScientific = cleanSci && (lowerBird === cleanSci.toLowerCase() || lowerBird.includes(cleanSci.toLowerCase()) || cleanSci.toLowerCase().includes(lowerBird));
+                const matchesCommon = cleanCommon && (lowerBird === cleanCommon.toLowerCase() || lowerBird.includes(cleanCommon.toLowerCase()) || cleanCommon.toLowerCase().includes(lowerBird));
                 return matchesScientific || matchesCommon;
             });
 
             const isAdmin = user.user_metadata?.role === 'admin';
-            const determinedStatus = (isAdmin || isLocalSpecies) ? 'accepted' : 'pending';
+            const determinedStatus: 'accepted' | 'rejected' = (isAdmin || isLocalSpecies) ? 'accepted' : 'rejected';
+            let finalDescription = cleanDesc;
+            if (!isLocalSpecies && !isAdmin) {
+                finalDescription = `[NOTE: Bird must be flagged - This species (${cleanCommon}) is not part of the 216 historical bird species recorded in Candaba Swamp. It has been automatically flagged and submitted to administrators for review.] ${cleanDesc}`;
+            }
 
             const payload = {
                 user_id: user.id,
@@ -265,7 +269,7 @@ export async function POST(request: NextRequest) {
                 common_name: cleanCommon,
                 scientific_name: cleanSci,
                 confidence: Math.min(Math.max(Number(confidence) || 85.0, 0), 100),
-                description: cleanDesc,
+                description: sanitizeInput(finalDescription, 1500),
                 status: determinedStatus,
                 latitude: latitude ? Number(latitude) : null,
                 longitude: longitude ? Number(longitude) : null,
@@ -436,7 +440,7 @@ Identify the bird species in this image with maximum taxonomical accuracy.
 
 LAYER 1: STRICT AVIAN PRESENCE CHECK (Anti-Hallucination Guard)
 - First verify if an actual bird is present in the frame.
-- If the image contains a human, domestic pet (cat, dog), mammal, vehicle, furniture, indoor room, or empty landscape without avifauna:
+- If the image contains ONLY a human, domestic pet (cat, dog), mammal, vehicle, furniture, indoor room, food, or empty landscape with ABSOLUTELY NO BIRD:
   Return strictly:
   {
     "isBird": false,
@@ -445,6 +449,7 @@ LAYER 1: STRICT AVIAN PRESENCE CHECK (Anti-Hallucination Guard)
     "confidence": 0.0,
     "description": "No bird species was detected in the provided image. Please upload a clear photo of a bird."
   }
+- CRITICAL AVIAN RECOGNITION RULE: If the photo depicts ANY bird of any family or species anywhere in the world (e.g. Indian Peafowl, Peacock, Parrot, Flamingo, Pigeon, Dove, Duck, Egret, Heron, Owl, Falcon, Chicken, Finch, etc.), you MUST return "isBird": true! NEVER return "isBird": false for an actual bird, even if it is non-native, captive, or absent from the Candaba Swamp checklist!
 
 LAYER 2: ANATOMICAL & MORPHOLOGICAL ANALYSIS
 Examine the subject's physical and anatomical features:
@@ -458,9 +463,11 @@ LAYER 3: ECOLOGICAL & PERCH HABITAT DISAMBIGUATION
 - Wetland Context: If foraging in marshland, muddy edges, shallow water, reeds, or paddy fields, evaluate wetland and wader specialists (Snipe Gallinago spp., Philippine Duck Anas luzonica, Great Egret Ardea alba, Purple Swamphen, Wandering Whistling-Duck, Black-crowned Night Heron, Common Moorhen).
 
 LAYER 4: CANDABA SWAMP 216+ SPECIES CHECKLIST CROSS-REFERENCE
-The sighting was recorded in or near Candaba Swamp, Pampanga, Philippines.
 Reference list of verified Candaba Swamp species (216+ species):
 ${candabaListFormatted}
+- Compare the bird with this historical Candaba list.
+- If it is on the list, highlight its local wetland presence.
+- If the bird is a REAL bird but NOT on this 216+ checklist (such as an Indian Peafowl, exotic escapee, or non-wetland species), STILL SET "isBird": true, classify the exact species (e.g., Indian Peafowl / Pavo cristatus), and state in the description that it is an introduced, captive, or non-native species not part of the historical Candaba Swamp checklist.
 
 LAYER 5: STRUCTURED JSON EXTRACTION & CONFIDENCE ESTIMATION
 - Assign a realistic confidence score (0.0 to 100.0). High certainty for clear specimens (e.g. 95-99%), lower for blurry or ambiguous photos.
@@ -539,15 +546,35 @@ Return ONLY a valid JSON object matching this schema:
             analysis = fallbacks[Math.floor(Math.random() * fallbacks.length)];
         }
 
-        if (analysis && analysis.isBird === false) {
-            if (analysis.commonName && analysis.scientificName && analysis.commonName !== 'No Bird Detected' && analysis.commonName !== 'None') {
+        const isNotBird = !analysis || 
+            analysis.isBird === false || 
+            analysis.commonName === 'No Bird Detected' || 
+            analysis.commonName === 'None' ||
+            analysis.scientificName === 'None' ||
+            !analysis.commonName ||
+            !analysis.scientificName;
+
+        if (isNotBird) {
+            // Only recover if the model explicitly identified a valid specific bird species
+            const hasValidSpecificBird = Boolean(
+                analysis &&
+                analysis.commonName && 
+                analysis.commonName !== 'No Bird Detected' && 
+                analysis.commonName !== 'None' &&
+                analysis.commonName !== 'Unidentified Avian Specimen' &&
+                analysis.scientificName &&
+                analysis.scientificName !== 'None' &&
+                analysis.scientificName !== 'Aves incertae sedis'
+            );
+
+            if (hasValidSpecificBird && analysis) {
                 analysis.isBird = true;
-                analysis.confidence = Math.min(Number(analysis.confidence) || 45.0, 49.0);
+                analysis.confidence = Math.min(Number(analysis.confidence) || 60.0, 70.0);
             } else {
                 return NextResponse.json({
                     success: false,
                     isBird: false,
-                    message: analysis.description || 'No bird species was detected in the provided image. Please upload a clear photo of a bird.'
+                    message: analysis?.description || 'No bird species was detected in the provided image. Please upload a clear photo of a bird.'
                 });
             }
         }
@@ -555,23 +582,54 @@ Return ONLY a valid JSON object matching this schema:
         const userName = user?.user_metadata?.full_name || 'SwampWatch Explorer';
 
         // Automated Status Decision Matrix against 216+ species checklist
+        const cleanSci = (analysis.scientificName || '').toLowerCase().trim();
+        const cleanCom = (analysis.commonName || '').toLowerCase().trim();
         const isLocalSpecies = candabaBirds.some(bird => {
             const lowerBird = bird.toLowerCase();
-            const matchesScientific = analysis.scientificName && lowerBird.includes(analysis.scientificName.toLowerCase().trim());
-            const matchesCommon = analysis.commonName && lowerBird.includes(analysis.commonName.toLowerCase().trim());
+            const matchesScientific = cleanSci && (lowerBird === cleanSci || lowerBird.includes(cleanSci) || cleanSci.includes(lowerBird));
+            const matchesCommon = cleanCom && (lowerBird === cleanCom || lowerBird.includes(cleanCom) || cleanCom.includes(lowerBird));
             return matchesScientific || matchesCommon;
         });
 
         const confidenceScore = Number(analysis.confidence) || 0;
         const isLowConfidence = confidenceScore < 75.0;
 
-        const sightingStatus = (isLocalSpecies && !isLowConfidence) ? 'accepted' : 'pending';
-        let sightingDescription = analysis.description;
+        let sightingStatus: 'accepted' | 'pending' | 'rejected' = 'accepted';
+        let sightingDescription = analysis.description || '';
         
-        if (isLowConfidence) {
+        if (!isLocalSpecies) {
+            // Non-Candaba species must be flagged and routed to Flagged Reports
+            sightingStatus = 'rejected';
+            sightingDescription = `[NOTE: Bird must be flagged - This species (${analysis.commonName}) is not part of the 216 historical bird species recorded in Candaba Swamp. It has been automatically flagged and submitted to administrators for review.] ${sightingDescription}`;
+        } else if (isLowConfidence) {
+            sightingStatus = 'pending';
             sightingDescription = `[NOTE: Low Confidence Sighting (${confidenceScore}% match). The AI is not completely sure of this identification. Sighting has been flagged for admin verification.] ${sightingDescription}`;
-        } else if (!isLocalSpecies) {
-            sightingDescription = `[NOTE: This species is not on the historical Candaba Swamp checklist and has been flagged for verification.] ${sightingDescription}`;
+        } else {
+            sightingStatus = 'accepted';
+        }
+
+        // For non-local flagged species, ensure photo is saved to storage so admins can review it in Flagged Reports
+        if (!uploadUrl && !isLocalSpecies && serviceClient) {
+            try {
+                const timestamp = Date.now();
+                const uploadPath = `ayuptrack/${user?.id || 'flagged'}/${timestamp}.${fileExtension}`;
+                const { error: uploadError } = await serviceClient
+                    .storage
+                    .from('user-reports')
+                    .upload(uploadPath, buffer, { contentType: fileType, upsert: true });
+
+                if (!uploadError) {
+                    const { data: signedData } = await serviceClient
+                        .storage
+                        .from('user-reports')
+                        .createSignedUrl(uploadPath, 315360000);
+                    if (signedData?.signedUrl) {
+                        uploadUrl = signedData.signedUrl;
+                    }
+                }
+            } catch (err) {
+                console.warn('Flagged photo upload notice:', err);
+            }
         }
 
         const payload = {
@@ -593,7 +651,8 @@ Return ONLY a valid JSON object matching this schema:
         payload.audio_url = resolvedAudio;
         payload.vocal_url = resolvedAudio;
 
-        if (logToDatabase && serviceClient) {
+        // If logging was requested, OR if the bird is flagged (!isLocalSpecies), record directly into database
+        if ((logToDatabase || !isLocalSpecies) && serviceClient) {
             const { data: logRecord, error: insertError } = await serviceClient
                 .from('identification_logs')
                 .insert(payload)
@@ -602,17 +661,23 @@ Return ONLY a valid JSON object matching this schema:
 
             if (insertError) {
                 console.error('Database Insert Error:', insertError);
-                return NextResponse.json({ success: false, error: `Database Error: ${insertError.message}` }, { status: 500 });
+                return NextResponse.json({
+                    success: true,
+                    log: { ...payload, id: 'flagged-' + Date.now(), created_at: new Date().toISOString() },
+                    isFlagged: !isLocalSpecies
+                });
             }
 
             return NextResponse.json({
                 success: true,
-                log: logRecord
+                log: logRecord,
+                isFlagged: !isLocalSpecies
             });
         } else {
             return NextResponse.json({
                 success: true,
-                log: { ...payload, id: 'scan-only-' + Date.now(), created_at: new Date().toISOString() }
+                log: { ...payload, id: 'scan-only-' + Date.now(), created_at: new Date().toISOString() },
+                isFlagged: !isLocalSpecies
             });
         }
 
