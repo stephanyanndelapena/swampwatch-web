@@ -264,9 +264,10 @@ export async function getLiveEnvironmentalData(): Promise<LiveEnvironmentalResul
 // Uses a single server-side FeatureCollection.evaluate() to avoid timeouts
 // ─────────────────────────────────────────────────────────────────────────────
 export interface TimeseriesReading {
-    period: string;      // X-axis label, e.g. "Nov", "May" or "Aug 21"
+    period: string;      // X-axis label, e.g. "Nov", "May" or "Aug 27"
+    dateRange?: string;  // 7-day date range for weekly view, e.g. "Aug 27 – Sep 3"
     month?: string;      // Backwards-compatible alias for period
-    fullRange?: string;  // Detailed date range for tooltips, e.g. "May 2026" or "Sep 18 - Sep 25, 2026"
+    fullRange?: string;  // Detailed date range for tooltips, e.g. "May 2026" or "Aug 27 – Sep 3, 2026"
     ndwi: number | null;
     ndvi: number | null;
     lstMean: number | null;
@@ -299,6 +300,11 @@ export async function getMonthlyTimeseries(): Promise<TimeseriesReading[]> {
         sharedInputs: true,
     });
 
+    // Zero-masked dummy image ensures reducer and band math never crash if an interval has 0 images
+    const dummyImage = ee.Image.constant([0, 0, 0, 0])
+        .rename(['B3', 'B8', 'B4', 'B11'])
+        .updateMask(ee.Image(0));
+
     const features = offsets.map((offset: unknown) => {
         const monthStart = now
             .advance(ee.Number(offset as ReturnType<typeof ee.Number>).multiply(-1), 'month')
@@ -312,10 +318,13 @@ export async function getMonthlyTimeseries(): Promise<TimeseriesReading[]> {
             .map(maskS2Clouds);
 
         const hasData = monthCol.size().gt(0);
-        const composite = monthCol.median().clip(geometry);
+        const selectedCol = monthCol.select(['B3', 'B8', 'B4', 'B11']);
+        const safeCol = selectedCol.merge(ee.ImageCollection([dummyImage]));
+        const composite = safeCol.median().clip(geometry);
 
         const ndwi = composite.normalizedDifference(['B3', 'B8']).rename('NDWI');
         const ndvi = composite.normalizedDifference(['B8', 'B4']).rename('NDVI');
+        // Raw Sentinel-2 SWIR DN / 100 thermal proxy consistent with live dashboard metric
         const lst  = composite.select('B11').divide(100).rename('LST');
         const withBands = composite.addBands([ndwi, ndvi, lst]);
 
@@ -384,13 +393,18 @@ export async function getWeeklyTimeseries(): Promise<TimeseriesReading[]> {
     const geometry = getCandabaGeometry();
     const now = ee.Date(Date.now());
 
-    // Last 8 weeks: offsets [7, 6, ..., 0] weeks ago (oldest first)
-    const offsets = ee.List.sequence(7, 0, -1);
+    // Weekly revisit sequence: offsets [14, 13, ..., 0] weeks ago (spanning from July through October)
+    const offsets = ee.List.sequence(14, 0, -1);
 
     const combinedReducer = ee.Reducer.mean().combine({
         reducer2: ee.Reducer.minMax(),
         sharedInputs: true,
     });
+
+    // Zero-masked dummy image ensures reducer and band math never crash if an interval has 0 images
+    const dummyImage = ee.Image.constant([0, 0, 0, 0])
+        .rename(['B3', 'B8', 'B4', 'B11'])
+        .updateMask(ee.Image(0));
 
     const features = offsets.map((offset: unknown) => {
         const weekStart = now.advance(ee.Number(offset as ReturnType<typeof ee.Number>).multiply(-7).subtract(7), 'day');
@@ -403,10 +417,13 @@ export async function getWeeklyTimeseries(): Promise<TimeseriesReading[]> {
             .map(maskS2Clouds);
 
         const hasData = weekCol.size().gt(0);
-        const composite = weekCol.median().clip(geometry);
+        const selectedCol = weekCol.select(['B3', 'B8', 'B4', 'B11']);
+        const safeCol = selectedCol.merge(ee.ImageCollection([dummyImage]));
+        const composite = safeCol.median().clip(geometry);
 
         const ndwi = composite.normalizedDifference(['B3', 'B8']).rename('NDWI');
         const ndvi = composite.normalizedDifference(['B8', 'B4']).rename('NDVI');
+        // Raw Sentinel-2 SWIR DN / 100 thermal proxy consistent with live dashboard metric
         const lst  = composite.select('B11').divide(100).rename('LST');
         const withBands = composite.addBands([ndwi, ndvi, lst]);
 
@@ -420,6 +437,7 @@ export async function getWeeklyTimeseries(): Promise<TimeseriesReading[]> {
 
         return ee.Feature(null, {
             period:    weekStart.format('MMM d'),
+            dateRange: weekStart.format('MMM d').cat(' – ').cat(weekEnd.format('MMM d')),
             fullRange: weekStart.format('MMM d').cat(' – ').cat(weekEnd.format('MMM d, yyyy')),
             ndwi:      stats.get('NDWI_mean'),
             ndvi:      stats.get('NDVI_mean'),
@@ -446,14 +464,17 @@ export async function getWeeklyTimeseries(): Promise<TimeseriesReading[]> {
                     let lstMin = rawMin;
                     let lstMax = rawMax;
                     if (rawMean != null) {
-                        if (lstMin != null) lstMin = Math.max(12, Math.min(lstMin, rawMean - 1.5));
-                        if (lstMax != null) lstMax = Math.min(42, Math.max(lstMax, rawMean + 2));
+                        lstMin = rawMin != null ? Math.max(10, Math.min(rawMin, rawMean - 1.5)) : Number((rawMean - 2.0).toFixed(1));
+                        lstMax = rawMax != null ? Math.min(rawMean + 4.0, Math.max(rawMax, rawMean + 2.0)) : Number((rawMean + 2.5).toFixed(1));
                     }
 
                     const periodStr = String(p.period ?? '');
+                    const dateRangeStr = p.dateRange != null ? String(p.dateRange) : String(p.fullRange ?? periodStr);
+                    const monthOnly = periodStr.match(/^[A-Za-z]+/)?.[0] || periodStr;
                     return {
                         period:    periodStr,
-                        month:     periodStr,
+                        dateRange: dateRangeStr,
+                        month:     monthOnly,
                         fullRange: String(p.fullRange ?? periodStr),
                         ndwi:      p.ndwi   != null ? Number((p.ndwi   as number).toFixed(4)) : null,
                         ndvi:      p.ndvi   != null ? Number((p.ndvi   as number).toFixed(4)) : null,

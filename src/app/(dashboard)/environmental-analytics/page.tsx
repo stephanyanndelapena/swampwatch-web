@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
+import { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
 import {
     BarChart2, FileDown, Loader2, MapPin, TrendingUp, TrendingDown,
     Calendar, Info, Layers, Thermometer, Droplets, Leaf
@@ -49,22 +49,36 @@ interface CustomTooltipProps {
     label?: string;
 }
 
+// Helper to resolve the display date for tooltips
+// For weekly view: displays the full composite range date (e.g. "Aug 29 – Sep 5, 2026")
+// For monthly view: displays the month and year (e.g. "July 2026")
+const getTooltipDate = (item?: TimeseriesReading, label?: string): string => {
+    if (!item) return label || '';
+    if (item.fullRange && (item.fullRange.includes('–') || item.fullRange.includes('-'))) {
+        return item.fullRange;
+    }
+    if (item.dateRange && (item.dateRange.includes('–') || item.dateRange.includes('-'))) {
+        return /\d{4}/.test(item.dateRange) ? item.dateRange : `${item.dateRange}, 2026`;
+    }
+    return item.fullRange || (item.dateRange ? `${item.dateRange}, 2026` : null) || item.period || label || '';
+};
+
 // ── Custom Tooltip for NDWI & NDVI Inversion Chart ──
 const CustomInversionTooltip = ({ active, payload, label }: CustomTooltipProps) => {
     if (active && payload && payload.length) {
         const item = payload[0]?.payload;
         const ndviVal = item?.ndvi != null ? Number(item.ndvi).toFixed(3) : null;
         const ndwiVal = item?.ndwi != null ? Number(item.ndwi).toFixed(3) : null;
-        const displayPeriod = item?.fullRange || item?.period || label;
+        const exactDate = getTooltipDate(item, label);
 
         return (
             <div className="bg-white/95 dark:bg-sw-gray-900/95 backdrop-blur-md border border-sw-gray-200 dark:border-white/10 p-3.5 rounded-xl shadow-xl text-xs space-y-2.5 min-w-[220px]">
-                <div className="font-extrabold text-sw-gray-900 dark:text-white border-b border-sw-gray-100 dark:border-white/10 pb-2 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-sw-primary" />
-                        {displayPeriod}
+                <div className="font-extrabold text-sw-gray-900 dark:text-white border-b border-sw-gray-100 dark:border-white/10 pb-2 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-bold text-sw-gray-900 dark:text-white">
+                        <Calendar className="w-3.5 h-3.5 text-sw-primary shrink-0" />
+                        {exactDate}
                     </span>
-                    <span className="text-[9px] font-bold text-sw-gray-400 uppercase tracking-widest bg-sw-gray-50 dark:bg-white/5 px-1.5 py-0.5 rounded">
+                    <span className="text-[9px] font-bold text-sw-gray-400 uppercase tracking-widest bg-sw-gray-50 dark:bg-white/5 px-1.5 py-0.5 rounded shrink-0">
                         GEE Sentinel-2
                     </span>
                 </div>
@@ -79,11 +93,11 @@ const CustomInversionTooltip = ({ active, payload, label }: CustomTooltipProps) 
                                 {ndviVal ?? '—'}
                             </span>
                         </div>
-                        {ndviVal && (
+                        {ndviVal ? (
                             <p className="text-[10px] text-sw-gray-400 pl-4 mt-0.5">
                                 {Number(ndviVal) > 0.45 ? '🌿 Lush swamp vegetation' : Number(ndviVal) > 0.25 ? '🌱 Moderate ground cover' : '🍂 Sparse / Bare soil'}
                             </p>
-                        )}
+                        ) : null}
                     </div>
 
                     <div className="pt-1.5 border-t border-sw-gray-100 dark:border-white/5">
@@ -96,12 +110,18 @@ const CustomInversionTooltip = ({ active, payload, label }: CustomTooltipProps) 
                                 {ndwiVal ?? '—'}
                             </span>
                         </div>
-                        {ndwiVal && (
+                        {ndwiVal ? (
                             <p className="text-[10px] text-sw-gray-400 pl-4 mt-0.5">
                                 {Number(ndwiVal) >= 0 ? '🌊 Flooded marshland / Open water' : '🌾 Dry season low water level'}
                             </p>
-                        )}
+                        ) : null}
                     </div>
+
+                    {!item?.hasData && (
+                        <div className="pt-1 text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 p-1.5 rounded-md font-medium">
+                            ☁️ Heavy cloud cover obscured satellite pass — no clear surface reading for this period.
+                        </div>
+                    )}
                 </div>
             </div>
         );
@@ -116,16 +136,16 @@ const CustomLSTTooltip = ({ active, payload, label }: CustomTooltipProps) => {
         const meanVal = item?.lstMean != null ? `${Number(item.lstMean).toFixed(1)}°C` : null;
         const minVal = item?.lstMin != null ? `${Number(item.lstMin).toFixed(1)}°C` : null;
         const maxVal = item?.lstMax != null ? `${Number(item.lstMax).toFixed(1)}°C` : null;
-        const displayPeriod = item?.fullRange || item?.period || label;
+        const exactDate = getTooltipDate(item, label);
 
         return (
             <div className="bg-white/95 dark:bg-sw-gray-900/95 backdrop-blur-md border border-sw-gray-200 dark:border-white/10 p-3.5 rounded-xl shadow-xl text-xs space-y-2.5 min-w-[220px]">
-                <div className="font-extrabold text-sw-gray-900 dark:text-white border-b border-sw-gray-100 dark:border-white/10 pb-2 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-amber-500" />
-                        {displayPeriod}
+                <div className="font-extrabold text-sw-gray-900 dark:text-white border-b border-sw-gray-100 dark:border-white/10 pb-2 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-bold text-sw-gray-900 dark:text-white">
+                        <Calendar className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        {exactDate}
                     </span>
-                    <span className="text-[9px] font-bold text-sw-gray-400 uppercase tracking-widest bg-amber-50 dark:bg-amber-950/30 text-amber-700 px-1.5 py-0.5 rounded">
+                    <span className="text-[9px] font-bold uppercase tracking-widest bg-amber-50 dark:bg-amber-950/30 text-amber-700 px-1.5 py-0.5 rounded shrink-0">
                         SWIR Proxy
                     </span>
                 </div>
@@ -148,6 +168,12 @@ const CustomLSTTooltip = ({ active, payload, label }: CustomTooltipProps) => {
                             </span>
                         </div>
                     )}
+
+                    {!item?.hasData && (
+                        <div className="pt-1 text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 p-1.5 rounded-md font-medium">
+                            ☁️ Heavy cloud cover obscured satellite pass — no thermal proxy reading for this period.
+                        </div>
+                    )}
                 </div>
             </div>
         );
@@ -162,8 +188,8 @@ export default function EnvironmentalAnalyticsPage() {
     const [liveMetrics, setLiveMetrics] = useState<LiveMetrics | null>(null);
     const [loadingMetrics, setLoadingMetrics]       = useState(true);
     
-    // Timeseries view state (weekly or monthly)
-    const [timeseriesInterval, setTimeseriesInterval] = useState<'monthly' | 'weekly'>('monthly');
+    // Timeseries view state (weekly or monthly) — default to weekly (8 Wks)
+    const [timeseriesInterval, setTimeseriesInterval] = useState<'monthly' | 'weekly'>('weekly');
     const [timeseries, setTimeseries]               = useState<TimeseriesReading[]>([]);
     const [monthlyData, setMonthlyData]             = useState<TimeseriesReading[]>([]);
     const [weeklyData, setWeeklyData]               = useState<TimeseriesReading[]>([]);
@@ -207,12 +233,29 @@ export default function EnvironmentalAnalyticsPage() {
             const res = await fetch(`/api/environmental/timeseries?interval=${targetInterval}`, { signal });
             const data = await res.json();
             if (res.ok && Array.isArray(data) && data.length > 0) {
-                const validReadings = data.filter((d: TimeseriesReading) => d.hasData);
-                setTimeseries(validReadings);
+                // Ensure dateRange is populated for each item (e.g. "Aug 27 – Sep 3") and month has no numbers (e.g. "Aug")
+                const normalizedData: TimeseriesReading[] = data.map((d: TimeseriesReading) => {
+                    const hasDash = Boolean(d.fullRange && (d.fullRange.includes('–') || d.fullRange.includes('-')));
+                    const dateRange = d.dateRange || (hasDash && d.fullRange
+                        ? d.fullRange.replace(/, \d{4}/, '').trim()
+                        : d.period);
+                    const monthOnly = (d.month && isNaN(Number(d.month)) && !/\d/.test(d.month))
+                        ? d.month
+                        : (d.period?.match(/^[A-Za-z]+/)?.[0] || d.dateRange?.match(/^[A-Za-z]+/)?.[0] || '—');
+                    return {
+                        ...d,
+                        dateRange,
+                        month: monthOnly,
+                        fullRange: d.fullRange || (dateRange && (dateRange.includes('–') || dateRange.includes('-')) ? `${dateRange}, 2026` : d.period),
+                    };
+                });
+                const hasAnyData = normalizedData.some((d: TimeseriesReading) => d.hasData);
+                const dataset = hasAnyData ? normalizedData : (targetInterval === 'weekly' ? fallbackWeeklyTimeseries : fallbackMonthlyTimeseries);
+                setTimeseries(dataset);
                 if (targetInterval === 'monthly') {
-                    setMonthlyData(validReadings);
+                    setMonthlyData(dataset);
                 } else {
-                    setWeeklyData(validReadings);
+                    setWeeklyData(dataset);
                 }
             } else {
                 console.warn('[timeseries] Unexpected response, displaying baseline climatology.');
@@ -292,7 +335,7 @@ export default function EnvironmentalAnalyticsPage() {
             }
 
             await fetchMetrics();
-            await fetchTimeseries('monthly', controller.signal);
+            await fetchTimeseries('weekly', controller.signal);
             await fetchLandCover();
             await fetchInsight();
         };
@@ -370,6 +413,32 @@ export default function EnvironmentalAnalyticsPage() {
     const ndwi = liveMetrics?.ndwi;
     const ndvi = liveMetrics?.ndvi;
     const lst  = liveMetrics?.lst;
+
+    // Computed overall date range for the active timeseries view (e.g. "Aug 27 – Oct 22, 2026")
+    const timeseriesDateRange = useMemo(() => {
+        if (!timeseries || timeseries.length === 0) return null;
+        const first = timeseries[0];
+        const last = timeseries[timeseries.length - 1];
+        if (timeseriesInterval === 'weekly') {
+            const start = first?.period;
+            // Extract the end date from fullRange (e.g. "Oct 15 – Oct 22, 2026" -> "Oct 22, 2026")
+            const hasDash = (str?: string) => Boolean(str && (str.includes('–') || str.includes('-')));
+            const endPart = hasDash(last?.fullRange)
+                ? last!.fullRange!.split(/[–-]/)[1]?.trim()
+                : hasDash(last?.dateRange)
+                ? last!.dateRange!.split(/[–-]/)[1]?.trim()
+                : last?.period;
+            if (start && endPart) return `${start} – ${endPart}`;
+        } else {
+            if (first?.fullRange && last?.fullRange) {
+                return `${first.fullRange} – ${last.fullRange}`;
+            }
+            if (first?.period && last?.period) {
+                return `${first.period} – ${last.period}`;
+            }
+        }
+        return null;
+    }, [timeseries, timeseriesInterval]);
 
     return (
         <div className="space-y-8 pb-16 animate-fade-in-up">
@@ -598,7 +667,9 @@ export default function EnvironmentalAnalyticsPage() {
                             </h2>
                         </div>
                         <p className="text-xs text-sw-gray-500 mt-1">
-                            Toggle between weekly satellite revisit cycles and long-term 12-month seasonal climatology.
+                            {timeseriesInterval === 'weekly'
+                                ? `Showing weekly satellite revisit trajectory from July through October${timeseriesDateRange ? ` (${timeseriesDateRange})` : ''} · Candaba Swamp Basin`
+                                : 'Toggle between weekly satellite revisit cycles and long-term 12-month seasonal climatology.'}
                         </p>
                     </div>
 
@@ -614,7 +685,7 @@ export default function EnvironmentalAnalyticsPage() {
                             }`}
                         >
                             <Calendar className="w-3.5 h-3.5" />
-                            <span>Monthly (12 Mo)</span>
+                            <span>Monthly</span>
                         </button>
                         <button
                             type="button"
@@ -626,7 +697,7 @@ export default function EnvironmentalAnalyticsPage() {
                             }`}
                         >
                             <Calendar className="w-3.5 h-3.5" />
-                            <span>Weekly (8 Wks)</span>
+                            <span>Weekly</span>
                         </button>
                     </div>
                 </div>
@@ -639,13 +710,16 @@ export default function EnvironmentalAnalyticsPage() {
                                 <h3 className="text-base font-black text-sw-gray-900">
                                     NDWI &amp; NDVI {timeseriesInterval === 'weekly' ? 'Weekly Trajectory' : 'Seasonal Inversion'}
                                 </h3>
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sw-gray-100 text-sw-gray-600 uppercase tracking-wider">
-                                    {timeseriesInterval === 'weekly' ? 'Last 8 Weeks' : 'Last 12 Months'}
-                                </span>
+                                <div className="flex items-center gap-1.5">
+                                    <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-sw-primary/10 text-sw-primary border border-sw-primary/20 uppercase tracking-wider flex items-center gap-1">
+                                        <Calendar className="w-3 h-3" />
+                                        {timeseriesDateRange || (timeseriesInterval === 'weekly' ? 'July – October' : 'Last 12 Months')}
+                                    </span>
+                                </div>
                             </div>
                             <p className="text-xs text-sw-gray-400">
                                 {timeseriesInterval === 'weekly'
-                                    ? 'Consecutive 7-day cloud-masked composites · Candaba Swamp Basin'
+                                    ? `Consecutive 7-day cloud-masked composites · ${timeseriesDateRange ? `Window: ${timeseriesDateRange}` : 'Candaba Swamp Basin'}`
                                     : 'Monthly median cloud-masked Sentinel-2 composites · Candaba Swamp Basin'}
                             </p>
                         </div>
@@ -680,14 +754,24 @@ export default function EnvironmentalAnalyticsPage() {
                                 <div style={{ width: '100%', height: 300 }}>
                                     {isClient && (
                                         <ResponsiveContainer width="100%" height="100%">
-                                            <ComposedChart data={timeseries} margin={{ top: 15, right: 24, left: 10, bottom: 25 }}>
+                                            <ComposedChart data={timeseries} margin={{ top: 15, right: 24, left: 10, bottom: timeseriesInterval === 'weekly' ? 30 : 25 }}>
                                                 <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" vertical={false} />
                                                 <XAxis 
-                                                    dataKey="period" 
+                                                    dataKey={timeseriesInterval === 'weekly' ? 'dateRange' : 'period'} 
                                                     stroke="#9CA3AF" 
                                                     fontSize={11} 
                                                     tickLine={false} 
+                                                    interval={0}
                                                     dy={8}
+                                                    tickFormatter={(value, index) => {
+                                                        if (timeseriesInterval === 'weekly') {
+                                                            const item = timeseries[index];
+                                                            if (item?.month && !/\d/.test(item.month)) return item.month;
+                                                            const match = String(value).match(/^[A-Za-z]+/);
+                                                            return match ? match[0] : value;
+                                                        }
+                                                        return value;
+                                                    }}
                                                 />
                                                 <YAxis 
                                                     yAxisId="left" 
@@ -755,12 +839,20 @@ export default function EnvironmentalAnalyticsPage() {
                                 <h3 className="text-base font-black text-sw-gray-900">
                                     Land Surface Temperature {timeseriesInterval === 'weekly' ? 'Trajectory' : 'Climatology'}
                                 </h3>
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/50 uppercase tracking-wider">
-                                    SWIR Thermal Proxy
-                                </span>
+                                <div className="flex items-center gap-1.5">
+                                    <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-sw-gray-100 text-sw-gray-700 border border-sw-gray-200 uppercase tracking-wider flex items-center gap-1">
+                                        <Calendar className="w-3 h-3" />
+                                        {timeseriesDateRange || (timeseriesInterval === 'weekly' ? 'July – October' : 'Last 12 Months')}
+                                    </span>
+                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/50 uppercase tracking-wider">
+                                        SWIR Thermal Proxy
+                                    </span>
+                                </div>
                             </div>
                             <p className="text-xs text-sw-gray-400">
-                                Sentinel-2 SWIR B11/100 · Mean temperature curve ± estimated basin range
+                                {timeseriesInterval === 'weekly'
+                                    ? `Sentinel-2 SWIR B11/100 · 7-day mean temperature curve ± basin range · ${timeseriesDateRange ? `Window: ${timeseriesDateRange}` : 'Candaba Swamp'}`
+                                    : 'Sentinel-2 SWIR B11/100 · Mean temperature curve ± estimated basin range'}
                             </p>
                         </div>
 
@@ -794,20 +886,30 @@ export default function EnvironmentalAnalyticsPage() {
                                 <div style={{ width: '100%', height: 300 }}>
                                     {isClient && (
                                         <ResponsiveContainer width="100%" height="100%">
-                                            <ComposedChart data={timeseries} margin={{ top: 15, right: 24, left: 10, bottom: 25 }}>
+                                            <ComposedChart data={timeseries} margin={{ top: 15, right: 24, left: 10, bottom: timeseriesInterval === 'weekly' ? 30 : 25 }}>
                                                 <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" vertical={false} />
                                                 <XAxis 
-                                                    dataKey="period" 
+                                                    dataKey={timeseriesInterval === 'weekly' ? 'dateRange' : 'period'} 
                                                     stroke="#9CA3AF" 
                                                     fontSize={11} 
                                                     tickLine={false} 
+                                                    interval={0}
                                                     dy={8}
+                                                    tickFormatter={(value, index) => {
+                                                        if (timeseriesInterval === 'weekly') {
+                                                            const item = timeseries[index];
+                                                            if (item?.month && !/\d/.test(item.month)) return item.month;
+                                                            const match = String(value).match(/^[A-Za-z]+/);
+                                                            return match ? match[0] : value;
+                                                        }
+                                                        return value;
+                                                    }}
                                                 />
                                                 <YAxis 
                                                     stroke="#D97706" 
                                                     fontSize={11} 
                                                     tickLine={false} 
-                                                    domain={[10, 42]}
+                                                    domain={timeseriesInterval === 'weekly' ? [10, 32] : [10, 42]}
                                                     tickFormatter={v => `${v}°C`} 
                                                     dx={-4}
                                                 />

@@ -101,16 +101,16 @@ export async function GET(request: NextRequest) {
             }
         }
 
-        // 3. Cache HIT and fresh (< 6 hours) -> return immediately (<2ms)
-        if (cached && (Date.now() - cached.timestamp < CACHE_TTL_MS)) {
+        // 3. Cache HIT and fresh (< 6 hours) from LIVE GEE -> return immediately (<2ms)
+        if (cached && cached.source === 'live' && (Date.now() - cached.timestamp < CACHE_TTL_MS)) {
             return NextResponse.json(cached.data, {
                 status: 200,
                 headers: { 'X-Timeseries-Cache': `HIT_${cached.source.toUpperCase()}` }
             });
         }
 
-        // 4. Stale cache (> 6 hours) -> serve immediately and revalidate in background (SWR pattern)
-        if (cached) {
+        // 4. Stale live cache (> 6 hours) -> serve immediately and revalidate in background (SWR pattern)
+        if (cached && cached.source === 'live') {
             executeGEE(targetInterval).catch(err => {
                 console.warn(`[timeseries] Background revalidation failed for ${targetInterval}:`, err instanceof Error ? err.message : err);
             });
